@@ -37,6 +37,8 @@ below links to the canonical page for that topic.
 
 The latest releases, in brief. Full detail and older releases: [`CHANGELOG.md`](../CHANGELOG.md).
 
+- **v4.28.7 (2026-12-05) — Security patches and dependency updates.**
+  Dependency advisories closed; Dependencies updated.
 - **v4.28.6 (2026-12-05) — Billing acts only on payments it sold.** Billing
   ignores payments it did not sell.
 - **v4.28.5 (2026-11-17) — Promotion codes at checkout.** Promotion codes at

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.28.7] - 2026-12-05
+
 ### Security
 
 - **Dependency advisories closed.** DOMPurify 3.5.1 (used by the diagram
@@ -4606,7 +4608,8 @@ A hardening sprint focused on closing P0–P4 audit findings: security depth (CS
 
 ---
 
-[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.6...HEAD
+[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.7...HEAD
+[4.28.7]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.6...v4.28.7
 [4.28.6]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.5...v4.28.6
 [4.28.5]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.4...v4.28.5
 [4.28.4]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.3...v4.28.4
