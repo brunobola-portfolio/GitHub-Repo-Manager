@@ -36,7 +36,9 @@ describe.skipIf(!RUN)('precompress-assets postbuild', () => {
         // Same NODE_ENV pin as bundle-budget.test.js: vitest sets NODE_ENV=test,
         // which execSync inherits, and `--mode production` alone still emits a
         // React DEVELOPMENT build unless NODE_ENV is overridden explicitly.
-        execSync(`npx vite build --mode production --outDir ${OUT_DIR} --emptyOutDir`, {
+        // The build tests run in parallel, each into its own outDir; Vite 8.4's
+        // CLI lock refuses a second concurrent build of one project without this flag.
+        execSync(`npx vite build --mode production --outDir ${OUT_DIR} --emptyOutDir --bypass-lock`, {
             stdio: 'inherit',
             env: { ...process.env, VITE_MOCK_MODE: '', NODE_ENV: 'production' },
         })

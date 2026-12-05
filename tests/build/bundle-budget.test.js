@@ -156,7 +156,9 @@ describe.skipIf(!RUN)('bundle size budget', () => {
         // React DEVELOPMENT build: vendor-react came out 2.02x larger
         // (366,652 B vs 181,795 B raw) and the bundle carried DEV-only
         // symbols. This gate was measuring an artifact we never ship.
-        execSync(`npx vite build --mode production --outDir ${OUT_DIR} --emptyOutDir`, {
+        // The build tests run in parallel, each into its own outDir; Vite 8.4's
+        // CLI lock refuses a second concurrent build of one project without this flag.
+        execSync(`npx vite build --mode production --outDir ${OUT_DIR} --emptyOutDir --bypass-lock`, {
             stdio: 'inherit',
             env: { ...process.env, VITE_MOCK_MODE: '', NODE_ENV: 'production' },
         })

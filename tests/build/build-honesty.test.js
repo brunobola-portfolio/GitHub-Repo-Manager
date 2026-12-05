@@ -62,7 +62,9 @@ describe.skipIf(!RUN)('production build contains no mock data', () => {
     // sets it to 'test' and execSync inherits it, so this gate — the one that
     // proves no mock fixtures reach production — was scanning a development
     // build rather than the bytes we actually ship.
-    execSync(`npx vite build --mode production --outDir ${OUT_DIR} --emptyOutDir`, {
+    // The build tests run in parallel, each into its own outDir; Vite 8.4's
+    // CLI lock refuses a second concurrent build of one project without this flag.
+    execSync(`npx vite build --mode production --outDir ${OUT_DIR} --emptyOutDir --bypass-lock`, {
       stdio: 'inherit',
       env: { ...process.env, VITE_MOCK_MODE: '', NODE_ENV: 'production' },
     })
