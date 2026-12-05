@@ -121,7 +121,9 @@ describe('PullRequestsTab — REPO_DETAIL_PRS_LOADED contract', () => {
                 <PullRequestsTab api={api} onStartReview={vi.fn()} onGenerateDescription={vi.fn()} />
             )
             await waitFor(() => expect(screen.getByText('Fix the thing')).toBeInTheDocument())
-            expect(seen.length).toBeGreaterThan(0)
+            // The emission is a passive effect, so it can land just after the
+            // row paints; under a loaded full-suite run it often did.
+            await waitFor(() => expect(seen.length).toBeGreaterThan(0))
             expect(seen[0]).toEqual(samplePulls)
         } finally {
             off()
