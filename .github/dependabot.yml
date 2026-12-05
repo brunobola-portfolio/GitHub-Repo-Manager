@@ -52,3 +52,11 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    ignore:
+      # framer-motion 14.8+ adds ~2.6 KB gzipped to the eager bundle, which
+      # pushes the cold load past the 225 KB budget in
+      # tests/build/bundle-budget.test.js. The budget says to find a lazy seam
+      # rather than raise it; until one exists, 14.7.x stays. Remove this
+      # entry together with the change that makes room.
+      - dependency-name: "framer-motion"
+        versions: [">= 14.8.0, < 15.0.0"]
