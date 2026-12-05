@@ -15,7 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   carrying a `userId` could grant Pro. Each event is now matched to a
   subscription or customer this install created before anything changes.
 
-
 ## [4.28.5] - 2026-11-17
 
 ### Added
