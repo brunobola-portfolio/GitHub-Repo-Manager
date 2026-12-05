@@ -13,6 +13,35 @@ const VALID_TIERS = new Set(['free', 'pro', 'enterprise']);
 // deliberately — `charge.dispute.closed` with status 'won', or an operator.
 const HOLD_STATUSES = new Set(['refunded', 'disputed']);
 
+// Marks the checkout sessions and subscriptions this app creates
+// (routes/billing.js). The Stripe account can sell other things too, and this
+// endpoint receives every event on it.
+export const STRIPE_APP_TAG = 'repomanager';
+
+/**
+ * Whether a subscription is one this install sold. A refund or dispute on
+ * another product's charge must never cancel, pause or resume that product's
+ * subscription from here; the row is written by checkout.session.completed,
+ * so anything without one was not sold by this app.
+ */
+function ownsSubscription(subscriptionId) {
+    if (!subscriptionId) return false;
+    return !!db.prepare('SELECT 1 AS owned FROM user_subscriptions WHERE stripe_subscription_id = ?').get(subscriptionId);
+}
+
+/**
+ * Whether a completed checkout came from this install. Our checkout creates
+ * the Stripe customer and stores it against the user before the session
+ * exists, so a session whose customer is not that user's was made elsewhere,
+ * even when it happens to carry a `userId` in its metadata.
+ */
+function ownsCheckout(session, userId) {
+    const tag = session.metadata?.app;
+    if (tag && tag !== STRIPE_APP_TAG) return false;
+    if (!userId || !session.customer) return false;
+    return !!db.prepare('SELECT 1 AS owned FROM user_subscriptions WHERE user_id = ? AND stripe_customer_id = ?').get(userId, session.customer);
+}
+
 /**
  * Cross-check the tier from session/subscription metadata against the actual
  * price object's metadata. If they disagree, log a warning and prefer the
@@ -216,6 +245,10 @@ export async function stripeWebhookHandler(req, res) {
             case 'checkout.session.completed': {
                 const session = event.data.object;
                 const userId = parseInt(session.metadata?.userId);
+                if (!ownsCheckout(session, userId)) {
+                    logger.info({ sessionId: session.id }, 'stripe-webhook: checkout from another product on this account, ignored');
+                    break;
+                }
                 const rawTier = session.metadata?.tier || 'pro';
                 const tier = await reconcileTierFromPrice(stripe, session, rawTier, session.id);
                 // billingPeriod comes from the checkout session metadata
@@ -321,6 +354,7 @@ export async function stripeWebhookHandler(req, res) {
 
             case 'customer.subscription.updated': {
                 const sub = event.data.object;
+                if (!ownsSubscription(sub.id)) break;
                 const rawSubTier = sub.metadata?.tier || (sub.items?.data?.[0]?.price?.metadata?.tier) || 'pro';
                 const tier = await reconcileTierFromPrice(stripe, sub, rawSubTier, null);
                 const periodStart = new Date(sub.current_period_start * 1000).toISOString();
@@ -432,6 +466,10 @@ export async function stripeWebhookHandler(req, res) {
                     logger.info({ chargeId, eventType: event.type }, 'stripe-webhook: refund/dispute has no subscription');
                     break;
                 }
+                if (!ownsSubscription(subscriptionId)) {
+                    logger.info({ chargeId, subscriptionId, eventType: event.type }, 'stripe-webhook: refund/dispute on another product, ignored');
+                    break;
+                }
 
                 const result = db.prepare(`
                     UPDATE user_subscriptions SET tier = 'free', status = ?, updated_at = datetime('now')
@@ -481,7 +519,7 @@ export async function stripeWebhookHandler(req, res) {
                     return res.status(500).json({ error: 'Dispute resolution failed' });
                 }
 
-                if (!subscriptionId) break;
+                if (!subscriptionId || !ownsSubscription(subscriptionId)) break;
 
                 // Lost: the bank took the money back. The hold stands and the
                 // keys it paid for are revoked.

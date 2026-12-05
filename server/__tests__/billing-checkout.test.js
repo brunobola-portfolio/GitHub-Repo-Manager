@@ -373,4 +373,15 @@ describe('POST /billing/checkout — one open session, tier on the subscription'
             metadata: expect.objectContaining({ tier: 'enterprise', billingPeriod: 'monthly' }),
         })
     })
+
+    it('tags the session and the subscription as belonging to this app, with the tag the webhook checks', async () => {
+        // The webhook ignores checkouts tagged for another product on the
+        // same Stripe account; a drift between the two literals would make it
+        // ignore our own sales.
+        const { STRIPE_APP_TAG } = await import('../routes/stripe-webhooks.js')
+        await request(makeApp()).post('/api/v1/billing/checkout').send({ tier: 'pro' })
+        const args = mockSessionsCreate.mock.calls.at(-1)[0]
+        expect(args.metadata.app).toBe(STRIPE_APP_TAG)
+        expect(args.subscription_data.metadata.app).toBe(STRIPE_APP_TAG)
+    })
 })

@@ -10,10 +10,19 @@ vi.mock('../db.js', () => {
     // propagate throws, which callers then catch and react to (e.g. by
     // calling forgetIdempotency in the production code).
     const mockTransaction = vi.fn((fn) => (...args) => fn(...args))
+    // The handler asks whether a subscription or checkout is this app's before
+    // acting. Answered here, outside mockPrepare, so the many tests that
+    // script mockPrepare need not each know about it; flip
+    // `__ownership.value` to play another product on the same account.
+    const ownership = { value: true }
+    const prepare = (sql) => (/AS owned/.test(sql)
+        ? { get: vi.fn(() => (ownership.value ? { owned: 1 } : undefined)) }
+        : mockPrepare(sql))
     return {
-        default: { prepare: mockPrepare, transaction: mockTransaction },
+        default: { prepare, transaction: mockTransaction },
         __mockPrepare: mockPrepare,
         __mockTransaction: mockTransaction,
+        __ownership: ownership,
     }
 })
 
@@ -58,8 +67,8 @@ vi.mock('../lib/license-issuer.js', async (io) => ({
 
 vi.mock('../middleware/require-tier.js', () => ({ refreshLicenseCache: vi.fn(async () => null) }))
 
-import { default as _db, __mockPrepare as mockPrepare } from '../db.js'
-import { stripeWebhookHandler } from '../routes/stripe-webhooks.js'
+import { default as _db, __mockPrepare as mockPrepare, __ownership as ownership } from '../db.js'
+import { stripeWebhookHandler, STRIPE_APP_TAG } from '../routes/stripe-webhooks.js'
 
 function makeReqRes({ headers = {}, body = Buffer.from('{}') } = {}) {
     const req = { headers, body }
@@ -89,6 +98,7 @@ function preparePrescription(rows) {
 
 describe('stripeWebhookHandler', () => {
     beforeEach(() => {
+        ownership.value = true
         mockPrepare.mockReset()
         mockStripeInstance.webhooks.constructEvent.mockReset()
         mockStripeInstance.checkout.sessions.listLineItems.mockReset()
@@ -1305,6 +1315,96 @@ describe('stripeWebhookHandler', () => {
 
             expect(res.statusCode).toBe(200)
             expect(restore).not.toHaveBeenCalled()
+        })
+    })
+
+    describe('other products on the same Stripe account', () => {
+        // The account can sell more than this app, and this endpoint receives
+        // every event on it. Nothing here may act on a payment it did not sell.
+        const dbOk = () => mockPrepare.mockImplementation(() => ({ get: vi.fn(), run: vi.fn(() => ({ changes: 1 })), all: vi.fn(() => []) }))
+        const run = async (event) => {
+            mockStripeInstance.webhooks.constructEvent.mockReturnValue(event)
+            const { req, res } = makeReqRes({ headers: { 'stripe-signature': 'sig' } })
+            await stripeWebhookHandler(req, res)
+            return res
+        }
+        beforeEach(async () => {
+            const { revokeSubscriptionLicenses, issueLicenseForCheckout } = await import('../lib/license-issuer.js')
+            revokeSubscriptionLicenses.mockClear()
+            issueLicenseForCheckout.mockClear()
+            mockStripeInstance.subscriptions.cancel.mockClear()
+            mockStripeInstance.subscriptions.update.mockClear()
+            mockStripeInstance.charges.retrieve.mockResolvedValue({ id: 'ch_other', invoice: 'in_other' })
+            mockStripeInstance.invoices.retrieve.mockResolvedValue({ id: 'in_other', subscription: 'sub_other' })
+            mockStripeInstance.subscriptions.retrieve.mockResolvedValue({ id: 'sub_other', status: 'active', pause_collection: { behavior: 'void' }, metadata: {} })
+            dbOk()
+            ownership.value = false
+        })
+        const writes = () => mockPrepare.mock.calls.map((c) => c[0]).filter((sql) => /user_subscriptions/.test(sql))
+
+        it('a full refund of another product neither cancels its subscription nor touches a user', async () => {
+            const { revokeSubscriptionLicenses } = await import('../lib/license-issuer.js')
+            const res = await run({ id: 'evt_o1', type: 'charge.refunded', data: { object: { id: 'ch_other', refunded: true } } })
+            expect(res.statusCode).toBe(200)
+            expect(mockStripeInstance.subscriptions.cancel).not.toHaveBeenCalled()
+            expect(revokeSubscriptionLicenses).not.toHaveBeenCalled()
+            expect(writes()).toEqual([])
+        })
+
+        it('a dispute on another product does not pause its collection', async () => {
+            const res = await run({ id: 'evt_o2', type: 'charge.dispute.created', data: { object: { id: 'dp_o', charge: 'ch_other' } } })
+            expect(res.statusCode).toBe(200)
+            expect(mockStripeInstance.subscriptions.update).not.toHaveBeenCalled()
+        })
+
+        it('a dispute closing on another product neither resumes nor cancels it', async () => {
+            for (const status of ['won', 'lost']) {
+                const res = await run({ id: `evt_o3_${status}`, type: 'charge.dispute.closed', data: { object: { id: 'dp_o', charge: 'ch_other', status } } })
+                expect(res.statusCode).toBe(200)
+            }
+            expect(mockStripeInstance.subscriptions.update).not.toHaveBeenCalled()
+            expect(mockStripeInstance.subscriptions.cancel).not.toHaveBeenCalled()
+        })
+
+        it('a checkout made elsewhere grants nothing, even carrying a userId', async () => {
+            const { issueLicenseForCheckout } = await import('../lib/license-issuer.js')
+            const res = await run({ id: 'evt_o4', type: 'checkout.session.completed', data: { object: {
+                id: 'cs_other', metadata: { userId: '42', tier: 'pro' }, customer: 'cus_other', subscription: 'sub_other', payment_status: 'paid',
+            } } })
+            expect(res.statusCode).toBe(200)
+            expect(issueLicenseForCheckout).not.toHaveBeenCalled()
+            expect(writes()).toEqual([])
+        })
+
+        it('a checkout tagged for another app is ignored even for a known customer', async () => {
+            ownership.value = true
+            const { issueLicenseForCheckout } = await import('../lib/license-issuer.js')
+            const res = await run({ id: 'evt_o5', type: 'checkout.session.completed', data: { object: {
+                id: 'cs_tagged', metadata: { app: 'another-app', userId: '42', tier: 'pro' }, customer: 'cus_1', subscription: 'sub_x', payment_status: 'paid',
+            } } })
+            expect(res.statusCode).toBe(200)
+            expect(issueLicenseForCheckout).not.toHaveBeenCalled()
+            expect(writes()).toEqual([])
+        })
+
+        it('a checkout tagged for this app still grants', async () => {
+            ownership.value = true
+            mockStripeInstance.checkout.sessions.listLineItems.mockResolvedValue({ data: [{ price: { metadata: { tier: 'pro' } } }] })
+            const { issueLicenseForCheckout } = await import('../lib/license-issuer.js')
+            const res = await run({ id: 'evt_o6', type: 'checkout.session.completed', data: { object: {
+                id: 'cs_ours', metadata: { app: STRIPE_APP_TAG, userId: '42', tier: 'pro' }, customer: 'cus_1', subscription: 'sub_1', payment_status: 'paid',
+            } } })
+            expect(res.statusCode).toBe(200)
+            expect(issueLicenseForCheckout).toHaveBeenCalledOnce()
+        })
+
+        it('an update to another product\'s subscription writes nothing and asks Stripe nothing', async () => {
+            const res = await run({ id: 'evt_o7', type: 'customer.subscription.updated', data: { object: {
+                id: 'sub_other', status: 'active', current_period_start: 1_700_000_000, current_period_end: 1_702_592_000, metadata: {}, items: { data: [] },
+            } } })
+            expect(res.statusCode).toBe(200)
+            expect(writes()).toEqual([])
+            expect(mockStripeInstance.checkout.sessions.listLineItems).not.toHaveBeenCalled()
         })
     })
 })

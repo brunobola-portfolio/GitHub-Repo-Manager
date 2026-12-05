@@ -219,7 +219,9 @@ router.post('/checkout', requireAuth, requireStripe, async (req, res) => {
             logger.warn({ err, userId }, 'Could not expire earlier open checkout sessions');
         }
 
-        const metadata = { userId: String(userId), tier, billingPeriod };
+        // `app` must equal STRIPE_APP_TAG in stripe-webhooks.js: the webhook
+        // ignores sessions tagged for another product on the same account.
+        const metadata = { app: 'repomanager', userId: String(userId), tier, billingPeriod };
         const session = await stripe.checkout.sessions.create({
             customer: customerId,
             mode: 'subscription',
