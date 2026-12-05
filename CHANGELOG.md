@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Dependency advisories closed.** DOMPurify 3.5.1 (used by the diagram
+  renderer; two template-sanitising bypasses), minimatch 11.0.10 and, in the
+  development tools only, cross-spawn 7.1.2 (command injection on Windows).
+
+### Changed
+
+- **Dependencies updated**, including connect-redis 11, Stripe 23.2, Sentry
+  11.22, Vite 8.4 and mermaid 12.4. framer-motion stays on 14.7: 14.8 and later
+  would push the first-load bundle past its size budget.
+
 ## [4.28.6] - 2026-12-05
 
 ### Fixed
