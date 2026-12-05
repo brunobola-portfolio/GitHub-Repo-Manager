@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Billing ignores payments it did not sell.** The Stripe webhook receives
+  every event on the account. A refund or dispute on another product's
+  subscription could cancel, pause or resume it, and a checkout made elsewhere
+  carrying a `userId` could grant Pro. Each event is now matched to a
+  subscription or customer this install created before anything changes.
+
 ## [4.28.5] - 2026-11-17
 
 ### Added
