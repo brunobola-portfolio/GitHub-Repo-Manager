@@ -220,6 +220,7 @@ export function CreateRepoModal({ isOpen, onClose, onCreate, orgs, isPerforming,
                     >
                         <Input
                             id="create-repo-name"
+                            autoFocus
                             type="text"
                             tone="emerald"
                             value={name}

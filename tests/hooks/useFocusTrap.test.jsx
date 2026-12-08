@@ -26,6 +26,21 @@ describe('useFocusTrap', () => {
         expect(document.activeElement).toBe(getByTestId('first'));
     });
 
+    it('keeps focus on an autoFocus field instead of moving it to the close button', async () => {
+        function WithField() {
+            const ref = useFocusTrap(true, () => {});
+            return (
+                <div ref={ref}>
+                    <button data-testid="close">Close</button>
+                    <input data-testid="field" autoFocus />
+                </div>
+            );
+        }
+        const { getByTestId } = render(<WithField />);
+        await new Promise((r) => setTimeout(r, 80));
+        expect(document.activeElement).toBe(getByTestId('field'));
+    });
+
     // jsdom doesn't compute layout, so getFocusables() in useFocusTrap relies
     // on querySelectorAll which works fine here. Tab cycling exercises the
     // keydown path attached to document.
