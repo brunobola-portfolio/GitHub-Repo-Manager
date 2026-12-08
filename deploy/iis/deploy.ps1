@@ -333,6 +333,13 @@ function Save-DbCopy {
     param([string] $From, [string] $To)
     if (-not (Test-Path -LiteralPath (Join-Path $From 'manager.db'))) { return $false }
     New-Item -ItemType Directory -Path $To -Force | Out-Null
+    # The copy sits beside the app, outside DATA_DIR, so it would inherit the
+    # app's parent ACL. It holds the same user data and key hashes as the live
+    # database: take DATA_DIR's effective ACL, inherited rules made explicit,
+    # before any file lands in it.
+    $acl = Get-Acl -LiteralPath $From
+    $acl.SetAccessRuleProtection($true, $true)
+    Set-Acl -LiteralPath $To -AclObject $acl
     foreach ($name in $DbFiles) {
         $src = Join-Path $From $name
         if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $To $name) -Force }

@@ -188,6 +188,16 @@ describe('the IIS deploy keeps a database copy it can roll back to', () => {
         expect(manual.match(/Restore-DbCopy/g)).toHaveLength(1)
     })
 
+    it('locks the copy down with DATA_DIR ACL before any file lands in it', () => {
+        // The copy sits outside DATA_DIR and would otherwise inherit a wider ACL.
+        const fn = src.slice(src.indexOf('function Save-DbCopy'), src.indexOf('function Restore-DbCopy'))
+        const lock = fn.indexOf('Set-Acl -LiteralPath $To -AclObject $acl')
+        expect(fn).toMatch(/\$acl = Get-Acl -LiteralPath \$From/)
+        expect(fn).toMatch(/SetAccessRuleProtection\(\$true, \$true\)/)
+        expect(lock).toBeGreaterThan(-1)
+        expect(fn.indexOf('Copy-Item')).toBeGreaterThan(lock)
+    })
+
     it('drops a -wal or -shm left by the newer build when restoring', () => {
         const fn = src.slice(src.indexOf('function Restore-DbCopy'), src.indexOf('function Get-DbCopies'))
         expect(fn).toMatch(/Remove-Item -LiteralPath \$live/)
