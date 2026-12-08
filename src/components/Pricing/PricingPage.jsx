@@ -65,8 +65,8 @@ const TIERS_MONTHLY = [
     features: [
       { label: 'Everything in Free, with every per-feature cap lifted', included: true },
       { label: 'AI queries / month', included: '10,000' },
-      { label: 'Unlimited monthly caps on every AI feature', included: true },
-      { label: 'Unlimited README / Commit / Insights / Deep Review / PR Chat', included: true },
+      { label: 'No per-feature caps inside that total', included: true },
+      { label: 'README / Commit / Insights / Deep Review / PR Chat share it', included: true },
       { label: 'Unlimited Prompt Studio presets', included: true },
       { label: 'Azure DevOps Cloud migration', included: true },
       { label: 'Teams — unlimited', included: true },

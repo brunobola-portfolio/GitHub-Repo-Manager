@@ -736,3 +736,71 @@ describe('unshipped compliance work is marked roadmap, not "coming soon"', () =>
         })
     }
 })
+
+// ---------------------------------------------------------------------------
+// Pro lifts every per-feature AI cap, but each AI call also counts toward its
+// finite monthly query total (usage-meter reserves both). "Unlimited" on a
+// Pro AI cell or bullet promised more than the meter allows.
+// ---------------------------------------------------------------------------
+describe('Pro AI features are capped by the monthly total, never sold as unlimited', () => {
+    const pro = getFeatures('pro')
+    const AI_ROWS = [
+        'Semantic Search', 'Migration Risk Analysis (AI)', 'Migration Assistant (AI)',
+        'Repo Insights / Quality Report', 'README Generator (AI)', 'README Studio (AI improve)',
+        'Commit Generator (AI)', 'AI Diagram Generator', 'Agent Rules Generator (AGENTS.md / CLAUDE.md)',
+        'Security Posture AI Summary', 'AI Image Generation (social / hero / logo)',
+    ]
+
+    function comparisonProValue(label) {
+        const idx = comparisonSource.indexOf(`feature: '${label}'`)
+        if (idx === -1) return null
+        const m = comparisonSource.slice(idx).match(/values:\s*\[\s*(?:'(?:[^'\\]|\\.)*'|[^,\]]+)\s*,\s*('(?:[^'\\]|\\.)*'|[^,\]]+)/)
+        return m ? m[1].trim() : null
+    }
+    function readmeProCell(label) {
+        const esc = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const m = pricingMatrix.match(new RegExp(`\\|\\s*${esc}\\s*\\|[^|]+\\|\\s*([^|]+?)\\s*\\|`))
+        return m ? m[1].trim() : null
+    }
+
+    it('the Pro total is finite (otherwise this gate has nothing to guard)', () => {
+        expect(Number.isFinite(pro.aiQueriesPerMonth)).toBe(true)
+    })
+
+    it.each(AI_ROWS)('FeatureComparison Pro cell for "%s" is not "Unlimited"', (label) => {
+        const value = comparisonProValue(label)
+        expect(value).not.toBeNull()
+        expect(value).not.toMatch(/^'Unlimited'$/)
+    })
+
+    it('every AI Deep Review / PR Chat / slash-command / Prompt Studio Pro cell avoids a bare "Unlimited"', () => {
+        for (const label of ['AI Deep Review (walkthrough + comments + publish)', 'PR Chat (streaming Q&A)',
+            'PR slash commands (/describe, /test_plan, /improve)', 'Prompt Studio (custom presets + test runs)']) {
+            expect(comparisonProValue(label)).not.toMatch(/^'Unlimited'$/)
+        }
+    })
+
+    it.each(AI_ROWS)('README Pro cell for "%s" is not "Unlimited"', (label) => {
+        const cell = readmeProCell(label)
+        expect(cell).not.toBeNull()
+        expect(cell).not.toBe('Unlimited')
+    })
+
+    it('README Deep Review rows do not say "Unlimited" in the Pro column', () => {
+        const rows = pricingMatrix.split('\n').filter((l) => l.startsWith('| AI Deep Review'))
+        expect(rows.length).toBeGreaterThan(0)
+        for (const row of rows) expect(row.split('|')[3].trim()).not.toBe('Unlimited')
+    })
+
+    it('no Pro bullet on any pricing card sells unlimited AI', () => {
+        const preview = previewSource.slice(previewSource.indexOf("name: 'Pro'"), previewSource.indexOf("name: 'Enterprise'"))
+        const anchor = licenseSource.indexOf(`${pro.aiQueriesPerMonth.toLocaleString('en-US')} AI queries`)
+        expect(anchor).toBeGreaterThan(-1)
+        const license = licenseSource.slice(anchor, licenseSource.indexOf(']', anchor))
+        const UNLIMITED_AI = /unlimited[^'\n]*(AI|README|Commit|Insights|Search|Deep Review|PR Chat|caps)/i
+        for (const section of [tierSection('Pro'), preview, license]) {
+            expect(section.length).toBeGreaterThan(0)
+            expect(section).not.toMatch(UNLIMITED_AI)
+        }
+    })
+})

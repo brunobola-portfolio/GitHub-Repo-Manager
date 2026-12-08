@@ -133,7 +133,7 @@ function UpgradePrompt({ onUpgradePro, onUpgradeEnterprise }) {
                             aiSpendCapCents is 0 (disabled) on all three tiers and is
                             an operator env knob, so "higher headroom" was 0 vs 0.
                             Priority support and advanced analytics are Enterprise. */}
-                        {['10,000 AI queries/month', 'Unlimited monthly caps on every AI feature', '50 API keys', 'Email support'].map((feat) => (
+                        {['10,000 AI queries/month', 'No per-feature caps inside that total', '50 API keys', 'Email support'].map((feat) => (
                             <li key={feat} className="text-xs text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
                                 <span className="w-1.5 h-1.5 rounded-full bg-brand-500 shrink-0" />
                                 {feat}

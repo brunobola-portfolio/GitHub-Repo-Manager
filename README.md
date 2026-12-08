@@ -261,24 +261,24 @@ Every plan is bring-your-own-key: no plan includes AI inference.
 | Repositories managed                   | Unlimited       | Unlimited     | Unlimited  |
 | Repo Advisor (conversational) †        | ✓               | ✓             | ✓          |
 | AI queries / month (total)             | 1,000           | 10,000        | Unlimited  |
-| Semantic Search                        | 375 / month     | Unlimited     | Unlimited  |
-| Migration Risk Analysis (AI)           | 25 / month      | Unlimited     | Unlimited  |
-| Migration Assistant (AI)               | 25 / month      | Unlimited     | Unlimited  |
-| Repo Insights / Quality Report         | 75 / month      | Unlimited     | Unlimited  |
-| README Generator (AI)                  | 25 / month, shared with Studio | Unlimited | Unlimited |
-| README Studio (AI improve)             | Shares the 25 / month above | Unlimited | Unlimited |
-| Commit Generator (AI)                  | 250 / month     | Unlimited     | Unlimited  |
+| Semantic Search                        | 375 / month     | No separate cap | Unlimited  |
+| Migration Risk Analysis (AI)           | 25 / month      | No separate cap | Unlimited  |
+| Migration Assistant (AI)               | 25 / month      | No separate cap | Unlimited  |
+| Repo Insights / Quality Report         | 75 / month      | No separate cap | Unlimited  |
+| README Generator (AI)                  | 25 / month, shared with Studio | No separate cap | Unlimited |
+| README Studio (AI improve)             | Shares the 25 / month above | No separate cap | Unlimited |
+| Commit Generator (AI)                  | 250 / month     | No separate cap | Unlimited  |
 | PR Review Experience (read + browse)   | ✓               | ✓             | ✓          |
 | Manual PR review write-back            | ✓               | ✓             | ✓          |
-| AI Deep Review — walkthrough + comments + publish | 10 / month | Unlimited | Unlimited |
-| AI Deep Review — Prompt Studio (custom presets, path rules, severity floor) | 10 presets · 30 tests / month | Unlimited | Unlimited |
+| AI Deep Review — walkthrough + comments + publish | 10 / month | No separate cap | Unlimited |
+| AI Deep Review — Prompt Studio (custom presets, path rules, severity floor) | 10 presets · 30 tests / month | Unlimited presets · no separate test cap | Unlimited |
 | AI Deep Review — org-shared prompts    | ✓               | ✓             | ✓          |
-| AI Deep Review — PR slash commands (`/describe`, `/test_plan`, `/improve`) | 30 / month | Unlimited | Unlimited |
-| AI Deep Review — PR Chat (streaming Q&A) | 100 messages / month | Unlimited | Unlimited |
-| AI Diagram Generator                   | 15 / month      | Unlimited     | Unlimited  |
-| Agent Rules Generator (AGENTS.md / CLAUDE.md) | 20 / month | Unlimited  | Unlimited  |
-| Security Posture AI Summary            | 75 / month      | Unlimited     | Unlimited  |
-| AI Image Generation (social / hero / logo) | 5 / month   | Unlimited     | Unlimited  |
+| AI Deep Review — PR slash commands (`/describe`, `/test_plan`, `/improve`) | 30 / month | No separate cap | Unlimited |
+| AI Deep Review — PR Chat (streaming Q&A) | 100 messages / month | No separate cap | Unlimited |
+| AI Diagram Generator                   | 15 / month      | No separate cap | Unlimited  |
+| Agent Rules Generator (AGENTS.md / CLAUDE.md) | 20 / month | No separate cap | Unlimited  |
+| Security Posture AI Summary            | 75 / month      | No separate cap | Unlimited  |
+| AI Image Generation (social / hero / logo) | 5 / month   | No separate cap | Unlimited  |
 | Basic bulk on own repos                | ✓               | ✓             | ✓          |
 | Advanced bulk (transfer, mirror, cross-org) | ✓          | ✓             | ✓          |
 | Azure DevOps Cloud migration           | 5 / month       | Unlimited     | Unlimited  |

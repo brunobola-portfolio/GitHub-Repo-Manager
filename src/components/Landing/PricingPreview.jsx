@@ -44,8 +44,8 @@ const plans = [
     enterprise: false,
     features: [
       '10,000 AI queries / month',
-      'Unlimited monthly caps on every AI feature',
-      'Unlimited README, Commit, Insights, Search & Deep Review',
+      'No per-feature caps inside that total',
+      'README, Commit, Insights, Search & Deep Review share it',
       'Unlimited Prompt Studio presets',
       '50 API keys + email support',
     ],
