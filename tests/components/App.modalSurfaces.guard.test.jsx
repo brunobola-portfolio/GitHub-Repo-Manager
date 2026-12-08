@@ -189,7 +189,7 @@ function renderApp() {
 }
 
 const settle = () =>
-    screen.findByRole('heading', { name: /repo manager/i }, { timeout: 5000 })
+    screen.findByRole('heading', { name: /repo ?manager/i }, { timeout: 5000 })
 
 // Global single-key shortcuts are bound on document and gated by
 // `!!user && !anyModalOpen`.

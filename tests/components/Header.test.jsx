@@ -97,7 +97,7 @@ describe('Header', () => {
         // The brand label is rendered as <h2> (the page-level <h1> belongs
         // to each route's PageHeader). Match by role+name rather than level
         // so future tag tweaks don't churn this assertion.
-        const heading = screen.getByRole('heading', { name: /repo manager/i })
+        const heading = screen.getByRole('heading', { name: /repo ?manager/i })
         expect(heading).toBeInTheDocument()
     })
 
