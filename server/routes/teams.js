@@ -165,7 +165,7 @@ router.post('/:id/members', requireAuth, validateBody(teamMemberSchema), async (
                     VALUES (?, ?, ?, NULL, NULL)
                     ON CONFLICT(id) DO UPDATE SET username=excluded.username
                 `).run(ghUser.id, ghUser.login, ghUser.avatar_url);
-                user = { id: ghUser.id, username: ghUser.login, email: null, last_login: null };
+                user = { id: ghUser.id, username: ghUser.login, email: null, signed_in_at: null };
             } catch (e) {
                 return errorResponse(res, 404, 'User not found on GitHub', 'USER_NOT_FOUND');
             }
@@ -189,7 +189,7 @@ router.post('/:id/members', requireAuth, validateBody(teamMemberSchema), async (
         // Only people who signed in themselves are emailed: a team admin
         // must not be able to send mail from this domain to any GitHub user.
         const { notified } = await notifyMemberAdded({
-            email: user.last_login ? user.email : null,
+            email: user.signed_in_at ? user.email : null,
             username,
             teamName: team?.name || 'a team',
             addedByUsername: req.session.userLogin || req.session.user?.username || null,

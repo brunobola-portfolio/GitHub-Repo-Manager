@@ -761,6 +761,31 @@ export const MIGRATIONS = [
             `);
         },
     },
+    {
+        version: 41,
+        name: 'users: signed_in_at, and placeholders stop holding an email',
+        up(db) {
+            // A team admin can add any GitHub login. That created a users row
+            // holding the person's public GitHub email, with last_login
+            // defaulting to "now", so nothing told them apart from someone who
+            // had signed in and they were emailed. signed_in_at is set only by
+            // a real sign-in.
+            addColumnIfMissing(db, 'users', 'signed_in_at', 'TEXT');
+            // Backfill from what a sign-in leaves behind: an auth.login audit
+            // entry, owning a team, or being in no team at all (a placeholder
+            // exists only because a team added it). A real user who matches
+            // none of these gets their email back at their next sign-in.
+            db.exec(`
+                UPDATE users SET signed_in_at = COALESCE(last_login, created_at)
+                WHERE signed_in_at IS NULL AND (
+                    EXISTS (SELECT 1 FROM audit_log_v2 a WHERE a.user_id = users.id AND a.action = 'auth.login')
+                    OR EXISTS (SELECT 1 FROM teams t WHERE t.owner_id = users.id)
+                    OR NOT EXISTS (SELECT 1 FROM team_members m WHERE m.user_id = users.id)
+                )
+            `);
+            db.exec('UPDATE users SET email = NULL, last_login = NULL WHERE signed_in_at IS NULL');
+        },
+    },
 ];
 
 // The highest version this build of the app knows how to apply. Used to

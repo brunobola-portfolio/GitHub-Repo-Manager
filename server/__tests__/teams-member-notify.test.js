@@ -64,12 +64,12 @@ describe('POST /teams/:id/members', () => {
         expect(res.status).toBe(201)
         expect(res.body.notified).toBe(false)
         expect(notifyMemberAdded).toHaveBeenCalledWith(expect.objectContaining({ email: null }))
-        const row = db.prepare('SELECT email, last_login FROM users WHERE id = 42').get()
-        expect(row).toEqual({ email: null, last_login: null })
+        const row = db.prepare('SELECT email, last_login, signed_in_at FROM users WHERE id = 42').get()
+        expect(row).toEqual({ email: null, last_login: null, signed_in_at: null })
     })
 
     it('emails a member who has signed in', async () => {
-        db.prepare("INSERT INTO users (id, username, email, last_login) VALUES (7, 'colleague', 'c@example.com', datetime('now'))").run()
+        db.prepare("INSERT INTO users (id, username, email, last_login, signed_in_at) VALUES (7, 'colleague', 'c@example.com', datetime('now'), datetime('now'))").run()
 
         const res = await request(app).post('/api/v1/teams/10/members').send({ username: 'colleague' })
 
@@ -79,11 +79,53 @@ describe('POST /teams/:id/members', () => {
         expect(githubApi).not.toHaveBeenCalled()
     })
 
-    it('does not email a placeholder a second team adds later', async () => {
-        db.prepare("INSERT INTO users (id, username, email, last_login) VALUES (8, 'ghost', 'g@example.com', NULL)").run()
+    it('does not email a placeholder whose last_login defaulted to now', async () => {
+        db.prepare("INSERT INTO users (id, username, email, last_login) VALUES (8, 'ghost', 'g@example.com', datetime('now'))").run()
 
         await request(app).post('/api/v1/teams/10/members').send({ username: 'ghost' })
 
         expect(notifyMemberAdded).toHaveBeenCalledWith(expect.objectContaining({ email: null }))
+    })
+})
+
+describe('migration 41 tells placeholders from people who signed in', () => {
+    it('backfills signed_in_at from sign-in evidence and clears placeholder emails', async () => {
+        const { MIGRATIONS } = await import('../lib/db-migrations.js')
+        const m41 = MIGRATIONS.find((m) => m.version === 41)
+        db.exec('DELETE FROM team_members; DELETE FROM teams; DELETE FROM users; DELETE FROM audit_log_v2;')
+        db.exec(`
+            INSERT INTO users (id, username, email, last_login) VALUES
+                (1, 'owner', 'o@example.com', '2026-01-01'),
+                (2, 'audited', 'a@example.com', '2026-01-02'),
+                (3, 'loner', 'l@example.com', '2026-01-03'),
+                (4, 'placeholder', 'p@example.com', '2026-01-04');
+            INSERT INTO teams (id, name, owner_id) VALUES (10, 'Core', 1);
+            INSERT INTO team_members (team_id, user_id, role) VALUES (10, 1, 'owner'), (10, 2, 'member'), (10, 4, 'member');
+            INSERT INTO audit_log_v2 (user_id, action, resource_type) VALUES (2, 'auth.login', 'user');
+        `)
+        db.exec('UPDATE users SET signed_in_at = NULL')
+
+        m41.up(db)
+
+        const rows = db.prepare('SELECT id, email, signed_in_at FROM users ORDER BY id').all()
+        expect(rows).toEqual([
+            { id: 1, email: 'o@example.com', signed_in_at: '2026-01-01' },
+            { id: 2, email: 'a@example.com', signed_in_at: '2026-01-02' },
+            { id: 3, email: 'l@example.com', signed_in_at: '2026-01-03' },
+            { id: 4, email: null, signed_in_at: null },
+        ])
+    })
+})
+
+describe('signing in is what sets signed_in_at', () => {
+    it('both user upserts in auth.js set it once and keep the first value', async () => {
+        const { readFileSync } = await import('node:fs')
+        const auth = readFileSync(new URL('../routes/auth.js', import.meta.url), 'utf8')
+        const upserts = auth.match(/INSERT INTO users \([^)]*\)[\s\S]*?last_login = CURRENT_TIMESTAMP[^`]*/g) ?? []
+        expect(upserts).toHaveLength(2)
+        for (const sql of upserts) {
+            expect(sql).toMatch(/signed_in_at\)\s*VALUES \(\?, \?, \?, \?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP\)/)
+            expect(sql).toMatch(/signed_in_at = COALESCE\(users\.signed_in_at, CURRENT_TIMESTAMP\)/)
+        }
     })
 })
