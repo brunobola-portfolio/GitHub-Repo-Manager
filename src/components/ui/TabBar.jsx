@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { TRANSITION } from './motion';
 
@@ -31,12 +32,41 @@ const VARIANT_INDICATOR = {
     segmented: null,
 };
 
+// Fade width the scrolling parents mask with; keep the tab clear of it.
+const EDGE_PAD = 24;
+
+// Bring the active tab into the nearest horizontally scrolling ancestor. A
+// deep link or a saved tab could otherwise be selected but sit off-screen on
+// a phone. Only scrollLeft moves, so the page never jumps vertically.
+function revealHorizontally(el) {
+    let box = el.parentElement;
+    while (box && box !== document.body) {
+        const overflowX = getComputedStyle(box).overflowX;
+        if ((overflowX === 'auto' || overflowX === 'scroll') && box.scrollWidth > box.clientWidth) break;
+        box = box.parentElement;
+    }
+    if (!box || box === document.body) return;
+    const boxRect = box.getBoundingClientRect();
+    const tabRect = el.getBoundingClientRect();
+    if (tabRect.left < boxRect.left + EDGE_PAD) {
+        box.scrollLeft -= boxRect.left + EDGE_PAD - tabRect.left;
+    } else if (tabRect.right > boxRect.right - EDGE_PAD) {
+        box.scrollLeft += tabRect.right - (boxRect.right - EDGE_PAD);
+    }
+}
+
 const SIZE_CLASSES = {
     sm: 'px-3 py-1.5 text-xs',
     md: 'px-4 py-2.5 text-sm',
 };
 
 export function TabBar({ tabs, activeTab, onTabChange, variant = 'pill', layoutId, className = '', size = 'md', ariaLabel }) {
+    const listRef = useRef(null);
+    useEffect(() => {
+        const active = listRef.current?.querySelector('[role="tab"][aria-selected="true"]');
+        if (active) revealHorizontally(active);
+    }, [activeTab]);
+
     const handleKeyDown = (e) => {
         const currentIndex = tabs.findIndex(t => t.id === activeTab);
         let nextIndex;
@@ -67,6 +97,7 @@ export function TabBar({ tabs, activeTab, onTabChange, variant = 'pill', layoutI
 
     return (
         <div
+            ref={listRef}
             role="tablist"
             aria-label={ariaLabel}
             tabIndex={0}

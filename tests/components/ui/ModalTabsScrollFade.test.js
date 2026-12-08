@@ -25,4 +25,10 @@ describe('Modal tab strip — overflow + fade for narrow viewports (slice 5 row 
     it('the tab strip wrapper applies a horizontal mask-image gradient at edges', () => {
         expect(source).toMatch(/mask-image:linear-gradient\(to_right,/)
     })
+
+    it('from lg up the tabs wrap instead of being clipped behind the fade', () => {
+        expect(source).toMatch(/lg:overflow-x-visible/)
+        expect(source).toContain('lg:[mask-image:none]')
+        expect(source).toMatch(/className="lg:flex-wrap"/)
+    })
 })
