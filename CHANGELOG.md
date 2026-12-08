@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.28.8] - 2026-12-08
+
 ### Security
 
 - Rate limits behind IIS now count each client once. ARR appends the client's port to X-Forwarded-For, so every new connection used to start a fresh limit.
@@ -4657,7 +4659,8 @@ A hardening sprint focused on closing P0–P4 audit findings: security depth (CS
 
 ---
 
-[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.7...HEAD
+[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.8...HEAD
+[4.28.8]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.7...v4.28.8
 [4.28.7]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.6...v4.28.7
 [4.28.6]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.5...v4.28.6
 [4.28.5]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.4...v4.28.5

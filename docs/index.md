@@ -37,6 +37,12 @@ below links to the canonical page for that topic.
 
 The latest releases, in brief. Full detail and older releases: [`CHANGELOG.md`](../CHANGELOG.md).
 
+- **v4.28.8 (2026-12-08) — Launch hardening: security, billing, ops and UI
+  polish.** A rollback can undo a migration; Desktop updates always snapshot
+  the database first; Docker backups work; A licence key is never lost to a
+  busy mail provider; Billing follows Stripe's events in any order; No more
+  dead ends after a refund or a deleted customer; Checkout is safe to
+  double-click; The plan updates on its own after paying.
 - **v4.28.7 (2026-12-05) — Security patches and dependency updates.**
   Dependency advisories closed; Dependencies updated.
 - **v4.28.6 (2026-12-05) — Billing acts only on payments it sold.** Billing
