@@ -130,3 +130,26 @@ describe('PullRequestsTab — REPO_DETAIL_PRS_LOADED contract', () => {
         }
     })
 })
+
+describe('PullRequestsTab — drafts and failures', () => {
+    it('offers no Merge on a draft, which GitHub refuses to merge', async () => {
+        const api = makeApi({ fetchPulls: vi.fn().mockResolvedValue({ data: [{ ...samplePulls[0], draft: true }] }) })
+        renderWithProviders(<PullRequestsTab api={api} onStartReview={vi.fn()} onGenerateDescription={vi.fn()} />)
+        await waitFor(() => expect(screen.getByText('Fix the thing')).toBeInTheDocument())
+        expect(screen.queryByRole('button', { name: /^Merge$/i })).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /^Close$/i })).toBeInTheDocument()
+    })
+
+    it('reports a failed merge once, as a toast, never with the raw message in a banner', async () => {
+        const user = userEvent.setup()
+        const api = makeApi({ mergePull: vi.fn().mockRejectedValue(new Error('raw-internal-detail')) })
+        renderWithProviders(<PullRequestsTab api={api} onStartReview={vi.fn()} onGenerateDescription={vi.fn()} />)
+        await waitFor(() => expect(screen.getByText('Fix the thing')).toBeInTheDocument())
+        await user.click(screen.getByRole('button', { name: /Merge/i }))
+        const dialog = await screen.findByRole('dialog')
+        await user.click(within(dialog).getByRole('button', { name: /^Merge$/i }))
+        await waitFor(() => expect(api.mergePull).toHaveBeenCalled())
+        await waitFor(() => expect(screen.queryAllByRole('alert').length + screen.queryAllByRole('status').length).toBeGreaterThan(0))
+        expect(screen.queryByText('raw-internal-detail')).not.toBeInTheDocument()
+    })
+})

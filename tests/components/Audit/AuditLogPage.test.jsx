@@ -62,3 +62,22 @@ describe('AuditLogPage', () => {
         expect(await screen.findByText(/chain broken at entry #6/i)).toBeInTheDocument()
     })
 })
+
+describe('AuditLogPage below Enterprise', () => {
+    it('shows only the upgrade state: no Verify chain, filters or export that would answer the same refusal', async () => {
+        const refused = {
+            ok: false,
+            status: 403,
+            headers: new Headers({ 'content-type': 'application/json' }),
+            json: async () => ({ error: 'Tier required', code: 'TIER_REQUIRED_ENTERPRISE', requiredTier: 'enterprise', currentTier: 'free' }),
+            clone() { return this },
+            text: async () => '',
+        }
+        vi.stubGlobal('fetch', mockFetchByUrl({ '/audit/actions': refused, '/audit/verify': refused, '/audit': refused }))
+        render(<AuditLogPage />)
+        expect(await screen.findByRole('heading', { name: 'Audit Log' })).toBeInTheDocument()
+        await waitFor(() => expect(screen.queryByRole('button', { name: /verify chain/i })).not.toBeInTheDocument())
+        expect(screen.queryByRole('button', { name: /export csv/i })).not.toBeInTheDocument()
+        expect(screen.queryByLabelText('From')).not.toBeInTheDocument()
+    })
+})

@@ -82,8 +82,10 @@ export function RepoList({
 
 	const handleContextMenu = (e, repo) => {
 		e.preventDefault()
-		// Select the card if not already selected (like file managers — never deselect on right-click)
-		if (!selectedIds.has(repo.id)) {
+		// A right-click selects the card, like a file manager (never deselects).
+		// The ⋮ button is a plain click: the menu acts on its own repo, so
+		// opening it must not change what the bulk actions apply to.
+		if (e.type === 'contextmenu' && !selectedIds.has(repo.id)) {
 			selectRepos([repo.id])
 		}
 		setRepoMenu({ repo, x: e.clientX, y: e.clientY })
