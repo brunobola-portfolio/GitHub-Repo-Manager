@@ -526,7 +526,23 @@ function rateLimitedError(err, retryAfterSec, rawCode) {
     }
 }
 
+// The demo has no session to renew: a "Sign in" button there would start a
+// real OAuth flow from a fake account (TabLoadError makes the same call).
+const DEMO_UNAUTHORIZED = {
+    title: 'Not simulated in demo mode',
+    body: 'This GitHub action needs a connected account.',
+    action: null,
+}
+
 export function formatUserError(err, ctx = {}) {
+    const result = resolveUserError(err, ctx)
+    if (result.code === 'UNAUTHORIZED' && import.meta.env.DEV && import.meta.env.VITE_MOCK_MODE === 'true') {
+        return { ...result, ...DEMO_UNAUTHORIZED }
+    }
+    return result
+}
+
+function resolveUserError(err, ctx) {
     if (!err) return { ...FALLBACK, code: null, raw: null }
 
     const rawCode = pickCode(err, ctx)

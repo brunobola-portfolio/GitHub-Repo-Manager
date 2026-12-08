@@ -280,3 +280,22 @@ describe('formatUserError', () => {
     expect(unmappedCalls).toHaveLength(0)
   })
 })
+
+describe('formatUserError — a 401 in the demo', () => {
+    afterEach(() => vi.unstubAllEnvs())
+
+    it('offers no "Sign in" in demo mode: there is no session to renew', () => {
+        vi.stubEnv('VITE_MOCK_MODE', 'true')
+        const out = formatUserError({ status: 401, message: 'Unauthorized' })
+        expect(out.code).toBe('UNAUTHORIZED')
+        expect(out.title).toBe('Not simulated in demo mode')
+        expect(out.action).toBeNull()
+    })
+
+    it('keeps "Sign in" for a real install', () => {
+        vi.stubEnv('VITE_MOCK_MODE', 'false')
+        const out = formatUserError({ status: 401, message: 'Unauthorized' })
+        expect(out.title).toBe('Session expired')
+        expect(out.action?.label).toBe('Sign in')
+    })
+})
