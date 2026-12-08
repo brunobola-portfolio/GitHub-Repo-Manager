@@ -172,6 +172,10 @@ if (!config.githubClientId || !config.githubClientSecret) {
     logger.warn('GitHub OAuth credentials missing. OAuth login will not work. Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in .env to enable.');
 }
 
+// Before anything reads req.ip: ARR's ip:port entries would give every
+// connection its own rate-limit bucket.
+app.use(stripForwardedPort);
+
 // Request ID tracing
 app.use((req, res, next) => {
     req.id = req.headers['x-request-id'] || randomUUID();
@@ -373,6 +377,8 @@ app.use('/api/', sessionAbsoluteTimeout);
 // CSRF enforcement on all /api/* mutations. Skips GET/HEAD/OPTIONS and
 // bypasses the OAuth flow + signature-verified webhooks (see csrf.js).
 import { requireCsrfToken } from './middleware/csrf.js';
+import { stripForwardedPort } from './middleware/strip-forwarded-port.js';
+import { bodyErrorHandler } from './middleware/body-errors.js';
 app.use('/api/', requireCsrfToken);
 
 // Attach user tier after session (for rate limiting and feature gating)
@@ -571,6 +577,8 @@ if (config.nodeEnv === 'production') {
 // Error Tracking (Sentry)
 // -----------------------------------------------------------------------------
 
+// Before Sentry: a malformed body is the client's mistake, not a fault.
+app.use(bodyErrorHandler);
 app.use(getSentryErrorHandler());
 
 // -----------------------------------------------------------------------------
