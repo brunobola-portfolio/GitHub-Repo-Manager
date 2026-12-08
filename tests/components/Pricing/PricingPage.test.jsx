@@ -68,6 +68,47 @@ describe('PricingPage — the Pro button follows what this instance can charge',
         await waitFor(() => expect(checkoutCalls().length).toBeGreaterThan(0))
     })
 
+    it('sends one checkout request for a double click', async () => {
+        // Two requests in flight each created a Stripe customer; the session
+        // the browser followed could belong to the overwritten one, so the
+        // payment was taken and nothing granted.
+        let release
+        global.fetch.mockImplementation(async (url) => {
+            if (String(url).includes('/billing/config')) {
+                return mockConfigResponse({ stripeEnabled: true, yearlyBillingAvailable: false, prices: {} })
+            }
+            if (String(url).includes('/csrf')) return mockCsrfToken()
+            await new Promise((r) => { release = r })
+            return mockConfigResponse({ error: 'subscription_exists', message: 'You already have an active subscription.' })
+        })
+
+        render(<PricingPage />)
+        const cta = await waitFor(() => screen.getByRole('button', { name: /upgrade to pro/i }))
+        await act(async () => { fireEvent.click(cta); fireEvent.click(cta) })
+        await waitFor(() => expect(checkoutCalls()).toHaveLength(1))
+        await act(async () => { release() })
+        expect(checkoutCalls()).toHaveLength(1)
+    })
+
+    it('shows the server explanation, not its error code, when checkout is refused', async () => {
+        global.fetch.mockImplementation(async (url) => {
+            if (String(url).includes('/billing/config')) {
+                return mockConfigResponse({ stripeEnabled: true, yearlyBillingAvailable: false, prices: {} })
+            }
+            if (String(url).includes('/csrf')) return mockCsrfToken()
+            return {
+                ok: false, status: 409, headers: { get: () => 'application/json' },
+                json: async () => ({ error: 'subscription_exists', message: 'You already have an active subscription. Use the billing portal to change your plan.' }),
+            }
+        })
+
+        render(<PricingPage />)
+        const cta = await waitFor(() => screen.getByRole('button', { name: /upgrade to pro/i }))
+        await act(async () => { fireEvent.click(cta) })
+        expect(await screen.findByText(/already have an active subscription/i)).toBeInTheDocument()
+        expect(screen.queryByText('subscription_exists')).not.toBeInTheDocument()
+    })
+
     it('keeps the Pro label while the probe has not answered, rather than flickering', async () => {
         // `null`, not `false`: a page that renders "Contact us" for a moment
         // and then switches to "Upgrade" reads as broken.

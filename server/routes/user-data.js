@@ -369,7 +369,9 @@ router.delete('/', requireAuth, requireBrowserSession, (req, res) => {
         const sub = db.prepare(
             `SELECT status, stripe_subscription_id FROM user_subscriptions WHERE user_id = ?`
         ).get(userId);
-        if (sub?.stripe_subscription_id && sub.status !== 'cancelled') {
+        // 'canceled' is Stripe's spelling, which a dispute won on an ended
+        // subscription stored before the webhook normalised it.
+        if (sub?.stripe_subscription_id && sub.status !== 'cancelled' && sub.status !== 'canceled') {
             return res.status(400).json({
                 error: 'cancel active subscription first',
             });
