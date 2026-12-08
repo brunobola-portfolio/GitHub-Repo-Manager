@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { motion } from 'framer-motion'
-import { CreditCard, Zap, Building2, Star, AlertTriangle, ExternalLink, ArrowRight, Shield, Key, ChevronDown, ChevronUp, Info } from 'lucide-react'
+import { Zap, Building2, Star, AlertTriangle, ExternalLink, ArrowRight, Shield, Key, ChevronDown, ChevronUp, Info } from 'lucide-react'
 import { API_BASE_URL } from '../../config'
 import { formatUserError } from '../../utils/errors'
 import { Badge } from '../ui/Badge'
@@ -445,14 +445,20 @@ export function LicensePlanSection() {
                     <Skeleton variant="card" className="h-48 rounded-2xl" />
                 </div>
             ) : billingUnavailable ? (
-                <Card className="p-8 text-center">
-                    <div className="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center mx-auto mb-4">
-                        <CreditCard className="w-6 h-6 text-slate-400" />
+                // No license was found above, so this install runs Free. Say
+                // that first; the missing checkout only explains how to upgrade.
+                <Card className="p-5 border-dashed">
+                    <div className="flex items-start gap-3">
+                        <div className="w-9 h-9 shrink-0 rounded-xl bg-slate-100 dark:bg-slate-700 flex items-center justify-center">
+                            <Star className="w-5 h-5 text-slate-400" aria-hidden="true" />
+                        </div>
+                        <div>
+                            <h3 className="text-sm font-semibold text-slate-700 dark:text-slate-300">You are on the Free plan</h3>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                                Online checkout is not set up on this install. A license key unlocks Pro or Enterprise.
+                            </p>
+                        </div>
                     </div>
-                    <h3 className="text-base font-semibold text-slate-700 dark:text-slate-300 mb-1">Billing not available</h3>
-                    <p className="text-sm text-slate-500 dark:text-slate-400 max-w-xs mx-auto">
-                        Billing features are not configured for this deployment. Contact your administrator for more information.
-                    </p>
                 </Card>
             ) : error ? (
                 <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800 text-sm text-rose-700 dark:text-rose-300 flex items-start gap-2">
