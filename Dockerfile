@@ -31,8 +31,10 @@ COPY keys/public.pem ./keys/public.pem
 # Apache-2.0 §4(a)/§4(d) — the image is a distribution, so it carries the terms.
 COPY LICENSE NOTICE TRADEMARKS.md ./
 
-# Create data directory
-RUN mkdir -p server/data && chown -R node:node server/data
+# Every path docker-compose mounts a named volume on must exist here, owned
+# by node: Docker seeds a new volume from the image, and a path the image
+# lacks comes up root-owned, so the backups volume refused every write.
+RUN mkdir -p server/data server/data-backups && chown -R node:node server/data server/data-backups
 
 # Environment
 ENV NODE_ENV=production

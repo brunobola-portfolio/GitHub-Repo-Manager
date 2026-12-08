@@ -386,7 +386,10 @@ async function runUpdateDownloadAndHandoff({
         // the worst case is a rollback that can't restore the DB, not a
         // blocked update. apply-update.ps1 only uses the snapshot if present.
         try {
-            const backup = await runDbBackupOnceImpl();
+            // minIntervalHours 0: the app takes a backup on every boot, so the
+            // 6 h floor skipped this one on almost every update, leaving a
+            // failed update with no database to roll back to.
+            const backup = await runDbBackupOnceImpl({ minIntervalHours: 0 });
             if (backup?.destPath) {
                 copyFileSync(backup.destPath, path.join(dir, `pre-update-${currentVersion}.db`));
             }

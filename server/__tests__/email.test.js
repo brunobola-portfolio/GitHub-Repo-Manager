@@ -137,6 +137,22 @@ describe('email service', () => {
         expect(result.error).toBeTruthy()
     })
 
+    it('resend adapter: 429 is retryable, any other 4xx is not', async () => {
+        // A rate-limited licence email was treated as permanent and the paid
+        // key was never sent again.
+        process.env.EMAIL_PROVIDER = 'resend'
+        process.env.RESEND_API_KEY = 'key'
+        process.env.EMAIL_FROM = 'from@test.com'
+        const { resolveProvider } = await import('../lib/email.js')
+        const answer = (status) => vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+            ok: false, status, statusText: 'x', json: async () => ({ message: 'x' }),
+        }))
+        answer(429)
+        expect((await resolveProvider()({ to: 'a@example.com', subject: 'S', html: '<p>X</p>' })).retryable).toBe(true)
+        answer(422)
+        expect((await resolveProvider()({ to: 'a@example.com', subject: 'S', html: '<p>X</p>' })).retryable).toBe(false)
+    })
+
     it('resend adapter: 5xx → returns { ok: false, error } without throwing', async () => {
         process.env.EMAIL_PROVIDER = 'resend'
         process.env.RESEND_API_KEY = 'key'

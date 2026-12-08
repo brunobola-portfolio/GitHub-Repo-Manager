@@ -23,7 +23,7 @@ import {
     listLicenses,
     unblockInstall,
 } from '../lib/license-installs.js';
-import { rotateSubscriptionLicense, LicenseRotationError } from '../lib/license-issuer.js';
+import { rotateSubscriptionLicense, resendSubscriptionLicense, LicenseRotationError } from '../lib/license-issuer.js';
 import { sendOk, sendError } from '../lib/response-shapes.js';
 import logger from '../lib/logger.js';
 
@@ -87,6 +87,32 @@ router.post('/:subRef/installs/:seq/unblock', (req, res) => {
     if (!changed) return sendError(res, 404, 'No installation with that number.', { code: 'not_found' });
     auditLog(req, 'license.install.unblock', 'license_subscription', subRef, { seq, reason, installations: changed });
     sendOk(res, { unblocked: changed });
+});
+
+const RESEND_REFUSALS = {
+    no_live_key: 'This subscription has no live key to send.',
+    no_address: 'There is no e-mail address on file for this customer.',
+    email_not_configured: 'E-mail delivery is not configured on this instance.',
+    send_failed: 'The e-mail provider refused the message. Check the address and the provider log.',
+};
+
+router.post('/:subRef/resend', async (req, res) => {
+    const subRef = readSubRef(req, res);
+    if (!subRef) return;
+    if (subRef.startsWith('lid:')) {
+        return sendError(res, 400, 'Only subscription keys are e-mailed by this app.', { code: 'not_a_subscription' });
+    }
+    try {
+        const result = await resendSubscriptionLicense(subRef);
+        auditLog(req, 'license.resend', 'license_subscription', subRef, { delivered: result.emailDelivered, reason: result.reason ?? null });
+        if (!result.emailDelivered) {
+            return sendError(res, result.reason === 'send_failed' ? 502 : 409, RESEND_REFUSALS[result.reason] ?? 'The key was not sent.', { code: result.reason });
+        }
+        sendOk(res, { emailDelivered: true });
+    } catch (err) {
+        logger.error({ err, subRef }, 'admin-licenses: resend failed');
+        sendError(res, 500, 'Could not send the key.', { code: 'resend_failed' });
+    }
 });
 
 router.post('/:subRef/rotate', async (req, res) => {

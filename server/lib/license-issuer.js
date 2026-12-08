@@ -322,6 +322,41 @@ export async function issueLicenseForCheckout(opts) {
     return { licenseKey, emailDelivered }
 }
 
+/**
+ * Send a subscription's live key again, for the operator. A key whose email
+ * failed with a permanent error stays in issued_licenses with
+ * email_delivered=0, and nothing else ever sends it.
+ *
+ * @param {string} subscriptionId
+ * @returns {Promise<{ emailDelivered: boolean, reason?: string }>}
+ */
+export async function resendSubscriptionLicense(subscriptionId) {
+    const row = db.prepare(`
+        SELECT i.stripe_session_id, i.user_id, u.email
+        FROM issued_licenses i LEFT JOIN users u ON u.id = i.user_id
+        WHERE i.stripe_subscription_id = ? AND i.revoked_at IS NULL
+          AND (i.expires_at IS NULL OR julianday(i.expires_at) > julianday('now'))
+        ORDER BY julianday(i.expires_at) DESC, i.id DESC LIMIT 1
+    `).get(subscriptionId)
+    if (!row) return { emailDelivered: false, reason: 'no_live_key' }
+    if (!row.email) return { emailDelivered: false, reason: 'no_address' }
+    if (!isEmailDeliveryConfigured()) return { emailDelivered: false, reason: 'email_not_configured' }
+    const message = licenseEmailDeadLetterHandler.rebuild({ stripeSessionId: row.stripe_session_id })
+    if (!message) return { emailDelivered: false, reason: 'no_live_key' }
+    const result = await sendEmail({
+        to: row.email,
+        ...message,
+        stream: 'licences',
+        deadLetter: 'rebuild',
+        context: { kind: LICENSE_EMAIL_KIND, stripeSessionId: row.stripe_session_id },
+        // A fresh key per request: the provider drops a repeat of the same
+        // key for a day, and an operator resending means the first one failed.
+        idempotencyKey: `license-${row.stripe_session_id}-resend-${Date.now()}`,
+    })
+    if (result.ok) markEmailDelivered(row.stripe_session_id)
+    return { emailDelivered: result.ok === true, ...(result.ok ? {} : { reason: 'send_failed' }) }
+}
+
 /** Keys of a subscription that still work: signed with a lid, not revoked, not expired. */
 export const LIVE_SUBSCRIPTION_KEYS_SQL = `
     SELECT lid, org, tier, expires_at FROM issued_licenses

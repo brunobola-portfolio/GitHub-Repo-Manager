@@ -46,6 +46,11 @@ export function unblockInstall(subRef, seq, reason) {
     return call(`/${ref(subRef)}/installs/${seq}/unblock`, { method: 'POST', body: { reason } })
 }
 
+/** Email the subscription's live key again; throws with the reason when it could not. */
+export function resendLicense(subRef) {
+    return call(`/${ref(subRef)}/resend`, { method: 'POST' })
+}
+
 /** @returns {Promise<{ lid: string, revoked: number, blocked: number, emailDelivered: boolean }>} */
 export function rotateLicense(subRef, keep, reason) {
     return call(`/${ref(subRef)}/rotate`, { method: 'POST', body: { keep, reason } })

@@ -145,8 +145,10 @@ async function sendResend({ to, subject, html, text, stream = 'system', idempote
         }
         const errorMessage = errorBody?.message || errorBody?.error || `HTTP ${response.status}`
         logger.error({ status: response.status, error: errorMessage }, '[email:resend] delivery failed')
-        // 5xx → retryable; 4xx → permanent (bad from-addr, invalid template, etc.).
-        const retryable = response.status >= 500 && response.status < 600
+        // 5xx and 429 → retryable; any other 4xx is permanent (bad from-addr,
+        // invalid template). A 429 is the provider asking us to slow down, and
+        // treating it as permanent dropped paid licence keys for good.
+        const retryable = response.status === 429 || (response.status >= 500 && response.status < 600)
         return { ok: false, error: errorMessage, retryable, status: response.status }
     }
 
