@@ -33,7 +33,11 @@ const mockPricesRetrieve = vi.fn(async (id) => ({
     recurring: { interval: id.endsWith('yearly') ? 'year' : 'month' },
 }))
 const mockStripe = {
-    customers: { create: vi.fn(async () => ({ id: 'cus_new' })) },
+    customers: {
+        create: vi.fn(async () => ({ id: 'cus_new' })),
+        retrieve: vi.fn(async (id) => ({ id })),
+    },
+    subscriptions: { retrieve: vi.fn(async (id) => ({ id, status: 'active' })) },
     checkout: { sessions: { create: mockSessionsCreate, list: vi.fn(async () => ({ data: [] })), expire: vi.fn(async () => ({})) } },
     billingPortal: { sessions: { create: vi.fn(async () => ({ url: 'https://portal.test' })) } },
     prices: { retrieve: (...a) => mockPricesRetrieve(...a) },
@@ -383,5 +387,65 @@ describe('POST /billing/checkout — one open session, tier on the subscription'
         const args = mockSessionsCreate.mock.calls.at(-1)[0]
         expect(args.metadata.app).toBe(STRIPE_APP_TAG)
         expect(args.subscription_data.metadata.app).toBe(STRIPE_APP_TAG)
+    })
+})
+
+/*
+ * Edge cases from the 2026-12-08 payments review: a customer deleted in the
+ * Stripe dashboard, a hold left on a subscription that has already ended,
+ * and two checkout requests racing to create the first customer.
+ */
+describe('POST /billing/checkout — stale Stripe state', () => {
+    function withRow(row) {
+        const runs = []
+        mockPrepare.mockImplementation((sql) => ({
+            get: vi.fn(() => (sql.includes('FROM users') ? { email: 'buyer@example.com' } : row)),
+            run: vi.fn((...args) => { runs.push({ sql, args }); return { changes: 1 } }),
+        }))
+        return runs
+    }
+
+    it('replaces a customer that was deleted in Stripe instead of failing every checkout', async () => {
+        withRow({ stripe_customer_id: 'cus_gone', stripe_subscription_id: 'sub_old', status: 'cancelled' })
+        mockStripe.customers.retrieve.mockResolvedValueOnce({ id: 'cus_gone', deleted: true })
+        mockStripe.customers.create.mockClear()
+        const res = await request(makeApp()).post('/api/v1/billing/checkout').send({ tier: 'pro' })
+        expect(res.status).toBe(200)
+        expect(mockStripe.customers.create).toHaveBeenCalledTimes(1)
+        expect(mockSessionsCreate.mock.calls.at(-1)[0].customer).toBe('cus_new')
+    })
+
+    it('treats a customer Stripe no longer knows the same way', async () => {
+        withRow({ stripe_customer_id: 'cus_unknown', stripe_subscription_id: null, status: 'active' })
+        mockStripe.customers.retrieve.mockRejectedValueOnce(Object.assign(new Error('No such customer'), { code: 'resource_missing' }))
+        const res = await request(makeApp()).post('/api/v1/billing/checkout').send({ tier: 'pro' })
+        expect(res.status).toBe(200)
+        expect(mockSessionsCreate.mock.calls.at(-1)[0].customer).toBe('cus_new')
+    })
+
+    it('lifts a hold whose subscription has already ended in Stripe, then checks out', async () => {
+        const runs = withRow({ stripe_customer_id: 'cus_1', stripe_subscription_id: 'sub_ended', status: 'refunded' })
+        mockStripe.subscriptions.retrieve.mockResolvedValueOnce({ id: 'sub_ended', status: 'canceled' })
+        const res = await request(makeApp()).post('/api/v1/billing/checkout').send({ tier: 'pro' })
+        expect(res.status).toBe(200)
+        expect(runs.some((r) => r.sql.includes("status = 'cancelled'"))).toBe(true)
+    })
+
+    it('keeps the hold while Stripe still bills the subscription', async () => {
+        withRow({ stripe_customer_id: 'cus_1', stripe_subscription_id: 'sub_live', status: 'disputed' })
+        const res = await request(makeApp()).post('/api/v1/billing/checkout').send({ tier: 'pro' })
+        expect(res.status).toBe(409)
+        expect(res.body.error).toBe('subscription_on_hold')
+    })
+
+    it('creates the first customer under one idempotency key per user, with the account email', async () => {
+        withRow(undefined)
+        mockStripe.customers.create.mockClear()
+        await request(makeApp()).post('/api/v1/billing/checkout').send({ tier: 'pro' })
+        await request(makeApp()).post('/api/v1/billing/checkout').send({ tier: 'pro' })
+        const [first, second] = mockStripe.customers.create.mock.calls
+        expect(first[0]).toMatchObject({ email: 'buyer@example.com', metadata: { userId: '42' } })
+        expect(first[1].idempotencyKey).toBe('grm-customer-42-first')
+        expect(second[1].idempotencyKey).toBe(first[1].idempotencyKey)
     })
 })

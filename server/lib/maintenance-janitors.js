@@ -129,6 +129,26 @@ export function purgeResolvedEmailDeadLetters({ database = db, days = EMAIL_DLQ_
     return info.changes;
 }
 
+const WEBHOOK_DEDUPE_RETENTION_DAYS = 90;
+
+/**
+ * Drop webhook dedupe rows older than 90 days. Each row only exists to
+ * recognise a redelivery, and Stripe and GitHub stop redelivering within
+ * days, so a row this old can never match again; kept, the table grew by
+ * one row per event for as long as the install ran.
+ *
+ * @param {object} [opts]
+ * @param {object} [opts.database]
+ * @param {number} [opts.days]
+ * @param {number} [opts.now] - epoch ms, for tests
+ * @returns {number} rows deleted
+ */
+export function purgeWebhookDedupe({ database = db, days = WEBHOOK_DEDUPE_RETENTION_DAYS, now = Date.now() } = {}) {
+    const info = database.prepare('DELETE FROM webhook_events WHERE processed_at < ?')
+        .run(now - days * DAY_MS);
+    return info.changes;
+}
+
 let dailyTimer = null;
 let hourlyTimer = null;
 
@@ -170,6 +190,11 @@ export async function runDailyMaintenanceOnce() {
             summary.emailDlqPurged = purgeResolvedEmailDeadLetters();
         } catch (err) {
             logger.warn({ err }, '[maintenance] email DLQ purge failed');
+        }
+        try {
+            summary.webhookDedupePurged = purgeWebhookDedupe();
+        } catch (err) {
+            logger.warn({ err }, '[maintenance] webhook dedupe purge failed');
         }
         try {
             summary.backup = await runDbBackupOnce();

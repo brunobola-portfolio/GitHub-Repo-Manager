@@ -51,6 +51,7 @@ const {
     runHourlyMaintenanceOnce,
     purgeOldEvents,
     purgeResolvedEmailDeadLetters,
+    purgeWebhookDedupe,
     runDigestJobOnce,
     startDigestJob,
     stopDigestJob,
@@ -352,5 +353,21 @@ describe('purgeResolvedEmailDeadLetters', () => {
         seed(60);
         const summary = await runDailyMaintenanceOnce();
         expect(summary.emailDlqPurged).toBe(1);
+    });
+});
+
+describe('purgeWebhookDedupe', () => {
+    it('drops dedupe rows older than 90 days and keeps the recent ones', () => {
+        const mem = new Database(':memory:');
+        mem.exec('CREATE TABLE webhook_events (id TEXT PRIMARY KEY, source TEXT, type TEXT, processed_at INTEGER)');
+        const now = Date.UTC(2026, 11, 8);
+        const day = 24 * 60 * 60 * 1000;
+        const insert = mem.prepare('INSERT INTO webhook_events VALUES (?, ?, ?, ?)');
+        insert.run('evt_old', 'stripe', 'invoice.paid', now - 91 * day);
+        insert.run('evt_edge', 'stripe', 'invoice.paid', now - 89 * day);
+        insert.run('evt_new', 'stripe', 'invoice.paid', now - day);
+
+        expect(purgeWebhookDedupe({ database: mem, now })).toBe(1);
+        expect(mem.prepare('SELECT id FROM webhook_events ORDER BY id').all().map((r) => r.id)).toEqual(['evt_edge', 'evt_new']);
     });
 });

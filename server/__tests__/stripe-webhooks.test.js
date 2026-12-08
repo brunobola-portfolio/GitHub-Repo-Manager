@@ -1184,7 +1184,7 @@ describe('stripeWebhookHandler', () => {
             const restoreTier = vi.fn(() => ({ changes: 1 }))
             mockPrepare.mockImplementation((sql) => {
                 if (/INSERT OR IGNORE INTO webhook_events/.test(sql)) return { run: vi.fn(() => ({ changes: 1 })) }
-                if (/SELECT status FROM user_subscriptions/.test(sql)) return { get: vi.fn(() => ({ status: 'refunded' })) }
+                if (/SELECT tier, status FROM user_subscriptions/.test(sql)) return { get: vi.fn(() => ({ tier: 'free', status: 'refunded' })) }
                 if (/SET\s+tier = \?, status = \?/.test(sql)) return { run: restoreTier }
                 return { get: vi.fn(), run: vi.fn(() => ({ changes: 1 })), all: vi.fn(() => []) }
             })
@@ -1261,7 +1261,7 @@ describe('stripeWebhookHandler', () => {
             const periodsOnly = vi.fn(() => ({ changes: 1 }))
             mockPrepare.mockImplementation((sql) => {
                 if (/INSERT OR IGNORE INTO webhook_events/.test(sql)) return { run: vi.fn(() => ({ changes: 1 })) }
-                if (/SELECT status FROM user_subscriptions/.test(sql)) return { get: vi.fn(() => ({ status: 'incomplete' })) }
+                if (/SELECT tier, status FROM user_subscriptions/.test(sql)) return { get: vi.fn(() => ({ tier: 'free', status: 'incomplete' })) }
                 if (/SET\s+tier = \?, status = \?/.test(sql)) return { run: promote }
                 if (/SET\s+current_period_start/.test(sql)) return { run: periodsOnly }
                 return { get: vi.fn(), run: vi.fn(() => ({ changes: 1 })), all: vi.fn(() => []) }

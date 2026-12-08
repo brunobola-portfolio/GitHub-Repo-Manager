@@ -262,6 +262,24 @@ describe('useAuthBootstrap — return from Stripe checkout', () => {
         expect(window.location.search).toBe('')
     })
 
+    it('re-reads the plan a few times, because the browser is usually back before the webhook', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true })
+        try {
+            const { onAppEvent, APP_EVENTS } = await import('@/utils/appEvents')
+            let reads = 0
+            const off = onAppEvent(APP_EVENTS.LICENSE_CHANGED, () => { reads += 1 })
+            window.history.replaceState(null, '', '/?billing=success')
+            const props = mkProps({ user: { login: 'buyer' }, toast: { warning: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() } })
+            renderHook(() => useAuthBootstrap(props))
+            await waitFor(() => expect(reads).toBe(1))
+            await vi.advanceTimersByTimeAsync(21000)
+            expect(reads).toBe(4)
+            off()
+        } finally {
+            vi.useRealTimers()
+        }
+    })
+
     it('says nothing was charged on ?billing=cancel', async () => {
         window.history.replaceState(null, '', '/?billing=cancel')
         const props = mkProps({ user: { login: 'buyer' }, toast: { warning: vi.fn(), success: vi.fn(), error: vi.fn(), info: vi.fn() } })
