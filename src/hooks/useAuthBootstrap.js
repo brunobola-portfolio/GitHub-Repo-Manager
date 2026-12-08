@@ -44,6 +44,7 @@ const AUTH_ERROR_COPY = {
  * Behaviour is locked by tests/components/App.test.jsx (system-setup /
  * loading / landing-page branches) and tests/hooks/useAuthBootstrap.test.js.
  */
+const BILLING_RECHECK_DELAYS_MS = [3000, 8000, 20000]
 let pendingBillingOutcome = null
 export function _resetPendingBillingForTests() { pendingBillingOutcome = null }
 
@@ -275,6 +276,12 @@ export function useAuthBootstrap({ toast, fetchGitHubUser, user }) {
         if (outcome === 'success') {
             toast.success('Payment received — your Pro plan activates as soon as Stripe confirms it, usually within seconds.')
             emitAppEvent(APP_EVENTS.LICENSE_CHANGED)
+            // The browser is usually back before Stripe's webhook, so one
+            // re-read showed Free until a manual reload. Re-reading a few
+            // times over the next half minute catches the webhook landing.
+            for (const delay of BILLING_RECHECK_DELAYS_MS) {
+                setTimeout(() => emitAppEvent(APP_EVENTS.LICENSE_CHANGED), delay)
+            }
         } else {
             toast.info?.('Checkout cancelled — nothing was charged.')
         }
