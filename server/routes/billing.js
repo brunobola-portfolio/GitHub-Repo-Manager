@@ -22,6 +22,46 @@ const ACTIVE_SUB_STATUSES = new Set(['active', 'trialing', 'past_due', 'incomple
 // sets 'cancelled', frees a user to check out again.
 const HELD_SUB_STATUSES = new Set(['refunded', 'disputed']);
 
+async function subscriptionHasEnded(stripe, subscriptionId) {
+    try {
+        const live = await stripe.subscriptions.retrieve(subscriptionId);
+        return live.status === 'canceled' || live.status === 'incomplete_expired';
+    } catch (err) {
+        if (err?.code === 'resource_missing') return true;
+        throw err;
+    }
+}
+
+async function customerExists(stripe, customerId) {
+    try {
+        const customer = await stripe.customers.retrieve(customerId);
+        return !customer.deleted;
+    } catch (err) {
+        if (err?.code === 'resource_missing') return false;
+        throw err;
+    }
+}
+
+/**
+ * Two checkout requests in flight for a user with no customer yet (a double
+ * click) each created a customer, and the last write won. The session that
+ * the browser then followed could belong to the overwritten customer, so the
+ * webhook did not recognise the payment: the card was charged and nothing was
+ * granted. One idempotency key per user (and per replaced customer) makes
+ * Stripe hand both requests the same customer.
+ */
+async function createCustomer(stripe, userId, replacedCustomerId) {
+    const user = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
+    const customer = await stripe.customers.create(
+        {
+            metadata: { userId: String(userId) },
+            ...(user?.email ? { email: user.email } : {}),
+        },
+        { idempotencyKey: `grm-customer-${userId}-${replacedCustomerId || 'first'}` },
+    );
+    return customer.id;
+}
+
 const checkoutSchema = z.object({
     tier: z.enum(['pro', 'enterprise']),
     // Billing cadence. Defaults to monthly so older clients (and any caller
@@ -168,6 +208,13 @@ router.post('/checkout', requireAuth, requireStripe, async (req, res) => {
             });
         }
 
+        // Rows held before the webhook learned to lift a hold on an ended
+        // subscription stay held forever, so ask Stripe before refusing.
+        if (sub?.stripe_subscription_id && HELD_SUB_STATUSES.has(sub.status) && await subscriptionHasEnded(stripe, sub.stripe_subscription_id)) {
+            db.prepare(`UPDATE user_subscriptions SET status = 'cancelled', updated_at = datetime('now') WHERE user_id = ?`).run(userId);
+            sub = { ...sub, status: 'cancelled' };
+        }
+
         if (sub?.stripe_subscription_id && HELD_SUB_STATUSES.has(sub.status)) {
             return res.status(409).json({
                 error: 'subscription_on_hold',
@@ -177,11 +224,15 @@ router.post('/checkout', requireAuth, requireStripe, async (req, res) => {
 
         let customerId = sub?.stripe_customer_id;
 
+        // A customer deleted in the Stripe dashboard leaves its id behind,
+        // and every later checkout failed on "No such customer" for good.
+        if (customerId && !(await customerExists(stripe, customerId))) {
+            logger.warn({ userId, customerId }, 'Stored Stripe customer no longer exists; creating a new one');
+            customerId = null;
+        }
+
         if (!customerId) {
-            const customer = await stripe.customers.create({
-                metadata: { userId: String(userId) },
-            });
-            customerId = customer.id;
+            customerId = await createCustomer(stripe, userId, sub?.stripe_customer_id);
             db.prepare(
                 `INSERT INTO user_subscriptions (user_id, tier, stripe_customer_id, status)
                  VALUES (?, 'free', ?, 'active')

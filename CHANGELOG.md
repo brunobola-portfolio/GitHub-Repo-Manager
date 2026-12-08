@@ -16,6 +16,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Billing follows Stripe's events in any order.** A late subscription
+  update can no longer put a cancelled customer back on Pro, and a delayed
+  first payment that fails never grants a paid plan.
+- **No more dead ends after a refund or a deleted customer.** A refund or
+  chargeback that lands after a cancellation no longer blocks a new
+  subscription or account erasure, and a customer deleted in the Stripe
+  dashboard no longer breaks every later checkout.
+- **Checkout is safe to double-click.** One click, one Stripe customer and one
+  session; a refusal now shows its explanation instead of an error code.
+- **The plan updates on its own after paying.** Settings re-reads it for half a
+  minute after the return from Stripe, and the licence goes to the address
+  typed into Checkout when the account has no public email.
+- Webhook dedupe records older than 90 days are pruned daily.
 - A request body that is not valid JSON, or is too large, is answered as a validation error instead of an internal error, and no longer reaches error tracking.
 - The privacy notice lists both cookies. It said there was one, but signing out sets `grm_signed_out`.
 

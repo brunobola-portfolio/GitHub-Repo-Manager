@@ -273,9 +273,17 @@ export function PricingPage({ onGetStarted } = {}) {
     return () => { cancelled = true }
   }, [])
 
+  // A double click used to send two checkout requests. The state update that
+  // relabels the button lands too late to stop the second one, so a ref
+  // holds the gate, and it stays shut while the browser leaves for Stripe.
+  const checkoutInFlight = useRef(false)
+
   const handleCheckout = useCallback(async (tier, billingPeriod = 'monthly') => {
+    if (checkoutInFlight.current) return
+    checkoutInFlight.current = true
     setCheckoutLoading(tier)
     setCheckoutState(null)
+    let leaving = false
     try {
       const data = await apiCall(`${API_BASE_URL}/api/v1/billing/checkout`, {
         method: 'POST',
@@ -283,6 +291,7 @@ export function PricingPage({ onGetStarted } = {}) {
         body: JSON.stringify({ tier, billingPeriod }),
       })
       if (data?.url) {
+        leaving = true
         window.location.href = data.url
       } else {
         setCheckoutState({ kind: 'error', message: 'Checkout session did not return a redirect URL.' })
@@ -291,12 +300,15 @@ export function PricingPage({ onGetStarted } = {}) {
       if (err?.status === 503) {
         setCheckoutState({ kind: 'unavailable' })
       } else if (err?.status) {
-        setCheckoutState({ kind: 'error', message: err?.data?.error || `Checkout failed (HTTP ${err.status}).` })
+        setCheckoutState({ kind: 'error', message: err?.data?.message || err?.data?.error || `Checkout failed (HTTP ${err.status}).` })
       } else {
         setCheckoutState({ kind: 'error', message: 'Network error — please try again.' })
       }
     } finally {
-      setCheckoutLoading(null)
+      if (!leaving) {
+        checkoutInFlight.current = false
+        setCheckoutLoading(null)
+      }
     }
   }, [])
 

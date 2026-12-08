@@ -13,6 +13,17 @@ const VALID_TIERS = new Set(['free', 'pro', 'enterprise']);
 // deliberately — `charge.dispute.closed` with status 'won', or an operator.
 const HOLD_STATUSES = new Set(['refunded', 'disputed']);
 
+// The only Stripe statuses that may raise a row to a paid tier. 'past_due'
+// keeps a tier the customer already paid for, but must never grant one: a
+// first payment that failed reaches 'past_due' without a cent having arrived.
+const GRANTING_STATUSES = new Set(['active', 'trialing']);
+
+// Stripe spells it 'canceled'; every reader here (checkout, erasure, admin)
+// tests for 'cancelled', so a row must never store Stripe's spelling.
+function localStatus(stripeStatus) {
+    return stripeStatus === 'canceled' ? 'cancelled' : stripeStatus;
+}
+
 // Marks the checkout sessions and subscriptions this app creates
 // (routes/billing.js). The Stripe account can sell other things too, and this
 // endpoint receives every event on it.
@@ -322,7 +333,11 @@ export async function stripeWebhookHandler(req, res) {
                     try {
                         const stripeCustomer = await stripe.customers.retrieve(session.customer);
                         const user = db.prepare('SELECT email FROM users WHERE id = ?').get(userId);
-                        const recipientEmail = stripeCustomer.email || user?.email;
+                        // The customer is created without an email (billing.js),
+                        // and a GitHub account may keep its email private, so
+                        // the address typed into Checkout is the last resort
+                        // before a paid key goes undelivered.
+                        const recipientEmail = stripeCustomer.email || user?.email || session.customer_details?.email;
                         if (recipientEmail) {
                             await issueLicenseForCheckout({
                                 userId,
@@ -365,8 +380,18 @@ export async function stripeWebhookHandler(req, res) {
                 // produce this event, and Stripe reports the subscription as
                 // 'active' throughout — the money is still gone.
                 const current = db.prepare(
-                    'SELECT status FROM user_subscriptions WHERE stripe_subscription_id = ?'
+                    'SELECT tier, status FROM user_subscriptions WHERE stripe_subscription_id = ?'
                 ).get(sub.id);
+
+                // A subscription id never comes back once Stripe deletes it; a
+                // returning customer gets a new one. So an update for a row
+                // already closed by customer.subscription.deleted is an older
+                // event delivered late, and applying it put a cancelled
+                // customer back on Pro with nothing left to correct it.
+                if (current?.status === 'cancelled') {
+                    logger.info({ subscriptionId: sub.id, status: sub.status }, 'stripe-webhook: update for an ended subscription ignored');
+                    break;
+                }
 
                 // 'incomplete' is invoice.paid's only record that a delayed
                 // payment (SEPA, ACH, Boleto) still owes a licence. Stripe does
@@ -399,11 +424,14 @@ export async function stripeWebhookHandler(req, res) {
                     break;
                 }
 
+                const nextTier = GRANTING_STATUSES.has(sub.status) ? tier
+                    : localStatus(sub.status) === 'cancelled' ? 'free'
+                        : (current?.tier || 'free');
                 db.prepare(`
                     UPDATE user_subscriptions SET
                         tier = ?, status = ?, current_period_start = ?, current_period_end = ?, updated_at = datetime('now')
                     WHERE stripe_subscription_id = ?
-                `).run(tier, sub.status, periodStart, periodEnd, sub.id);
+                `).run(nextTier, localStatus(sub.status), periodStart, periodEnd, sub.id);
                 break;
             }
 
@@ -482,13 +510,25 @@ export async function stripeWebhookHandler(req, res) {
                 // A full refund returns the money that paid for the keys, so
                 // they are revoked. An open dispute only holds: it may still
                 // be won, and charge.dispute.closed (lost) revokes then.
+                let outcome;
                 if (event.type === 'charge.refunded') {
                     await revokeKeysFor(subscriptionId, 'refund');
-                    const outcome = await applySubscriptionAction(stripe, subscriptionId, 'cancel');
+                    outcome = await applySubscriptionAction(stripe, subscriptionId, 'cancel');
                     logger.warn({ subscriptionId, outcome }, 'stripe-webhook: full refund, subscription cancelled');
                 } else {
-                    const outcome = await applySubscriptionAction(stripe, subscriptionId, 'pause');
+                    outcome = await applySubscriptionAction(stripe, subscriptionId, 'pause');
                     logger.warn({ subscriptionId, outcome }, 'stripe-webhook: dispute opened, collection paused');
+                }
+                // A hold exists to stop a second checkout while Stripe still
+                // bills the first subscription. Refunds and chargebacks often
+                // land after a cancellation, and no subscription.deleted will
+                // follow to lift the hold, so the customer could neither
+                // subscribe again nor erase their account.
+                if (outcome === 'already-ended') {
+                    db.prepare(`
+                        UPDATE user_subscriptions SET status = 'cancelled', updated_at = datetime('now')
+                        WHERE stripe_subscription_id = ?
+                    `).run(subscriptionId);
                 }
                 break;
             }
@@ -538,7 +578,7 @@ export async function stripeWebhookHandler(req, res) {
                 db.prepare(`
                     UPDATE user_subscriptions SET tier = ?, status = ?, updated_at = datetime('now')
                     WHERE stripe_subscription_id = ? AND status = 'disputed'
-                `).run(tier, sub.status, subscriptionId);
+                `).run(localStatus(sub.status) === 'cancelled' ? 'free' : tier, localStatus(sub.status), subscriptionId);
                 logger.warn({ subscriptionId, tier }, 'stripe-webhook: dispute won, access restored');
                 break;
             }
