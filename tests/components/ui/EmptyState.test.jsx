@@ -76,4 +76,14 @@ describe('EmptyState', () => {
     render(<EmptyState icon={Inbox} title="Nothing yet" description="Try again." />)
     expect(screen.getByTestId('empty-state')).toBeInTheDocument()
   })
+
+  it('draws no icon tile when no icon is passed', () => {
+    const { container } = render(<EmptyState title="No collaborators" description="Nobody else has access." />)
+    expect(container.querySelector('.w-20.h-20')).toBeNull()
+  })
+
+  it('draws the tile around a passed icon', () => {
+    const { container } = render(<EmptyState icon={Inbox} title="Empty" />)
+    expect(container.querySelector('.w-20.h-20 svg')).not.toBeNull()
+  })
 })
