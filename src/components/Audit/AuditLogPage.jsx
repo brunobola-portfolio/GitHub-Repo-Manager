@@ -1,4 +1,4 @@
-import { Shield, Filter, RefreshCw, Download, CheckCircle2, XCircle, Loader2 } from 'lucide-react'
+import { Shield, RefreshCw, Download, CheckCircle2, XCircle, Loader2 } from 'lucide-react'
 import { PageShell } from '../ui/PageShell'
 import { PageHeader } from '../ui/PageHeader'
 import { Button } from '../ui/Button'
@@ -73,19 +73,18 @@ export function AuditLogPage() {
 
             {!locked && (
             <div className="flex flex-wrap gap-3 items-end mb-5">
-                <div className="flex flex-col gap-1">
-                    <span id="audit-page-action-label" className="text-xs font-medium text-slate-600 dark:text-slate-400 flex items-center gap-1">
-                        <Filter className="w-3 h-3" /> Action
-                    </span>
+                {/* Same Field label and 44px control height as the date
+                    fields, so the three labels and boxes line up. */}
+                <Field label="Action" htmlFor="audit-page-action">
                     <Select
                         label="Filter by action"
                         value={action}
                         onChange={(v) => setAction(v)}
                         options={actionSelectOptions}
                         loading={actionsLoading}
-                        className="w-52"
+                        className="w-52 [&>button]:h-11"
                     />
-                </div>
+                </Field>
 
                 <Field label="From" htmlFor="audit-page-date-from">
                     <Input id="audit-page-date-from" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />

@@ -40,7 +40,7 @@ const FILES = walk('src/components').filter((f) => !SKIP_FILES.has(f))
 // opening `"`/`'`/`` ` `` (`className="p-1 rounded…`) with no space before it.
 const FOCUS_RE = /(^|[\s"'`])(ds-focus-ring|focus-visible:|focus:ring|focus:outline)/
 const PADDING_RE = /(^|[\s"'`])(px-|py-|p-)\S/
-const TAG_NAMES = new Set(['button', 'a', 'div', 'span'])
+const TAG_NAMES = new Set(['button', 'a', 'div', 'span', 'motion.button', 'motion.a'])
 const ROLE_BUTTON_RE = /\brole\s*=\s*(["'])button\1/
 
 /**

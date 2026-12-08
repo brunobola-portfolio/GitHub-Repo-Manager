@@ -41,7 +41,7 @@ function RepoCardQuickActions({ repo, onAction, onOpenContextMenu }) {
 						<motion.button
 							onClick={(e) => { e.stopPropagation(); onAction(a.id, repo) }}
 							whileTap={TAP}
-							className="p-2 -m-0.5 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-900/20 hover:text-brand-500 transition-colors"
+							className="ds-focus-ring p-2 -m-0.5 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-900/20 hover:text-brand-500 transition-colors"
 							aria-label={label}
 						>
 							<Icon className="w-4 h-4" />
@@ -53,7 +53,7 @@ function RepoCardQuickActions({ repo, onAction, onOpenContextMenu }) {
 				<motion.button
 					onClick={(e) => { e.stopPropagation(); onOpenContextMenu(e) }}
 					whileTap={TAP}
-					className="p-2 -m-0.5 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-900/20 hover:text-brand-500 transition-colors"
+					className="ds-focus-ring p-2 -m-0.5 rounded-lg hover:bg-brand-50 dark:hover:bg-brand-900/20 hover:text-brand-500 transition-colors"
 					aria-label="More actions"
 				>
 					<MoreHorizontal className="w-4 h-4" />

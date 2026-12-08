@@ -21,7 +21,7 @@ function mockSeed() {
                 {
                     id: 'mock-inbox-review-1',
                     title: 'PR #142 awaiting your review',
-                    kind: 'review_request',
+                    kind: 'pr',
                     repoFullName: 'acme/backend',
                     authorLogin: 'octocat',
                     since: new Date(now - 2 * 3_600_000).toISOString(),
@@ -29,7 +29,7 @@ function mockSeed() {
                 {
                     id: 'mock-inbox-review-2',
                     title: 'PR #98 — Add OAuth refresh-token flow',
-                    kind: 'review_request',
+                    kind: 'pr',
                     repoFullName: 'acme/auth',
                     authorLogin: 'octocat',
                     since: new Date(now - 5 * 3_600_000).toISOString(),
@@ -43,7 +43,7 @@ function mockSeed() {
                 {
                     id: 'mock-inbox-mypr-1',
                     title: 'Your PR #210 — Refactor migration engine',
-                    kind: 'my_pr',
+                    kind: 'pr',
                     repoFullName: 'acme/backend',
                     since: new Date(now - 24 * 3_600_000).toISOString(),
                 },

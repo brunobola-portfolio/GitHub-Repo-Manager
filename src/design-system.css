@@ -808,6 +808,12 @@
   background-color: #f6f8fa;
   color: #24292e;
   border: 1px solid #d0d7de;
+  font-size: 0.8125rem;
+}
+/* prose-sm shrinks `pre` and then `code` again inside it, which left fenced
+ * code at 10.3px. The block sets the size once; the code inherits it. */
+.ds-readme pre code {
+  font-size: inherit;
 }
 .dark .ds-readme pre {
   background-color: #1e293b; /* slate-800, prose-invert's slab */
