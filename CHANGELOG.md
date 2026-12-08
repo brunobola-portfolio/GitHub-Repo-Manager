@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+<<<<<<< HEAD
+- **A rollback can undo a migration.** The IIS deploy copies the database
+  while the service is stopped, puts it back when it rolls back on its own,
+  and offers `-Rollback -RestoreDatabase` for a manual rollback.
+- **Desktop updates always snapshot the database first.** The snapshot was
+  skipped whenever a backup younger than six hours existed, which after a
+  boot was nearly always.
+- **Docker backups work.** The backups volume came up owned by root and
+  every daily backup failed silently.
+- **A licence key is never lost to a busy mail provider.** A 429 is retried,
+  Admin → Licences flags a key whose email never arrived, and "Email key
+  again" sends it.
+=======
 - **Billing follows Stripe's events in any order.** A late subscription
   update can no longer put a cancelled customer back on Pro, and a delayed
   first payment that fails never grants a paid plan.
@@ -22,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   minute after the return from Stripe, and the licence goes to the address
   typed into Checkout when the account has no public email.
 - Webhook dedupe records older than 90 days are pruned daily.
+>>>>>>> origin/main
 
 ## [4.28.7] - 2026-12-05
 

@@ -183,7 +183,7 @@ export function listInstalls(subRef) {
  */
 export function listLicenses() {
     const subs = db.prepare(`
-        SELECT i.stripe_subscription_id AS sub_ref, i.tier, i.org, i.expires_at, i.lid, u.email, u.username
+        SELECT i.stripe_subscription_id AS sub_ref, i.tier, i.org, i.expires_at, i.lid, i.email_delivered, u.email, u.username
         FROM issued_licenses i
         LEFT JOIN users u ON u.id = i.user_id
         WHERE i.id = (
@@ -195,7 +195,7 @@ export function listLicenses() {
     const standalone = db.prepare(`
         SELECT sub_ref, MAX(tier) AS tier, MAX(lid) AS lid FROM license_installs
         WHERE sub_ref LIKE 'lid:%' GROUP BY sub_ref
-    `).all().map((r) => ({ ...r, org: null, expires_at: null, email: null, username: null }))
+    `).all().map((r) => ({ ...r, org: null, expires_at: null, email: null, username: null, email_delivered: null }))
     const stats = db.prepare(`
         SELECT COUNT(DISTINCT CASE WHEN blocked_at IS NULL AND ${ACTIVE} THEN COALESCE(machine_hash, install_hash) END) AS machines,
                COUNT(DISTINCT CASE WHEN ${ACTIVE} THEN ip_prefix END) AS networks,
@@ -213,6 +213,8 @@ export function listLicenses() {
             holder: s.email || s.username || null,
             expiresAt: s.expires_at,
             lid: s.lid,
+            // null for keys minted outside Stripe, which this app never mails.
+            keyEmailed: s.email_delivered == null ? null : s.email_delivered === 1,
             machines: st.machines,
             limit,
             level: sharingLevel(st.machines, limit),
