@@ -7,6 +7,7 @@ import { taxSuffix, taxNote } from '../../utils/priceTax'
 import { FeatureComparison } from './FeatureComparison'
 import { API_BASE_URL } from '../../config'
 import { apiCall } from '../../utils/api'
+import { planStatusFor, TIER_LABEL } from '../../utils/planStatus'
 import { ServiceUnavailable, FeatureError } from '../states'
 import { EASE, SPRING, DURATION } from '../ui/motion'
 
@@ -226,7 +227,7 @@ const openSales = () => window.open(salesHref(), '_blank', 'noopener,noreferrer'
 const CHECKOUT_UNAVAILABLE_REASON =
   "Self-serve checkout isn't available here yet. Continue on Free, or contact us about a Pro license."
 
-export function PricingPage({ onGetStarted } = {}) {
+export function PricingPage({ onGetStarted, currentTier = null } = {}) {
   const [isYearly, setIsYearly] = useState(false)
   // Feature-detect yearly billing. The toggle stays hidden until the server
   // confirms a yearly Stripe price is actually configured, so we never show
@@ -554,6 +555,8 @@ export function PricingPage({ onGetStarted } = {}) {
                     : tier.ctaText
               }
               ctaAction={() => handleTierAction(tier.tier)}
+              planStatus={planStatusFor(tier.tier, currentTier)}
+              includedIn={TIER_LABEL[currentTier]}
             />
           ))}
         </motion.div>

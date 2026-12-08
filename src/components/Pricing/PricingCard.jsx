@@ -82,6 +82,11 @@ export function PricingCard({
   // "+ VAT" / "incl. VAT" / "" from utils/priceTax.js, following what checkout will charge.
   taxSuffix = '+ VAT',
   ctaAction,
+  // 'current' when this is the signed-in user's plan, 'included' when their
+  // plan already contains it. Either replaces the button: offering to sell
+  // someone the plan they pay for read as if the purchase had not worked.
+  planStatus = null,
+  includedIn = null,
 }) {
   const [expanded, setExpanded] = useState(false)
   const shouldCollapse = features.length > COLLAPSE_THRESHOLD
@@ -265,7 +270,16 @@ export function PricingCard({
           {/* CTA button — each tier uses its own visual treatment but they
               all share ds-focus-ring so keyboard navigation feels intentional
               across the three cards. */}
-          {highlighted ? (
+          {planStatus ? (
+            <p
+              className="w-full py-3.5 rounded-xl font-semibold text-sm text-center
+                flex items-center justify-center gap-2
+                bg-slate-100 dark:bg-white/[0.06] text-slate-700 dark:text-slate-200"
+            >
+              <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+              {planStatus === 'current' ? 'Your current plan' : `Included in ${includedIn}`}
+            </p>
+          ) : highlighted ? (
             <button
               type="button"
               onClick={ctaAction}

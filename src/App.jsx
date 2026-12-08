@@ -561,7 +561,7 @@ function AppContent() {
       <main id="main-content" className="max-w-[var(--layout-max-w)] mx-auto px-[var(--layout-px)] pt-3 md:pt-4 lg:pt-5 pb-52 md:pb-6 transition-all duration-[var(--ds-duration-slow)] relative z-[1]">
         {activeView === 'pricing' && (
           <ViewShell name="Pricing">
-            <PricingPage onGetStarted={() => setActiveView('dashboard')} />
+            <PricingPage onGetStarted={() => setActiveView('dashboard')} currentTier={license?.tier ?? null} />
           </ViewShell>
         )}
 
