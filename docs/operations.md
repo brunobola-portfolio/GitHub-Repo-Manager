@@ -269,6 +269,8 @@ Releases are cut from `main` as annotated tags. CI must be green before the
 tag, and the Release, Docker and Windows-package workflows after it.
 
 1. Confirm `main` is green: `gh run list --branch main --limit 3 --workflow CI`.
+   The script checks this too: it refuses when local `main` differs from
+   `origin/main` or when the CI run on `HEAD` has not completed with success.
 2. Make sure `CHANGELOG.md` `[Unreleased]` says what shipped — the script
    refuses an empty section.
 3. Cut it: `npm run release -- minor --title "one line for the README" --push`
@@ -283,7 +285,11 @@ tag, and the Release, Docker and Windows-package workflows after it.
    may have watched a stale run.
 5. The GitHub Release is published by the workflow with the CHANGELOG
    section as its notes; the production deploy runs on the self-hosted runner
-   when the `AUTO_DEPLOY` repository variable is `true`.
+   when the `AUTO_DEPLOY` repository variable is `true`. Before it starts, the
+   `ci-gate` job waits up to 80 minutes for CI to pass on the release commit
+   itself. If that CI run fails or is cancelled (a later push to `main`
+   cancels it), nothing is deployed: re-run CI for the commit, then re-run the
+   failed jobs of the Release run.
    When the deploy job is green, run `npm run smoke:prod` — its read-only
    checks against the public origin (boot signals, the sign-in redirect,
    head tags, headers, assets, API contracts). It exits 1 on any failure and
