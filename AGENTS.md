@@ -21,7 +21,9 @@ directory's AGENTS.md. Facts here are checked by tests/build/ci-guards
   :3001). Backend only `npm run dev:server`, frontend only `npm run dev`.
   Stuck ports: `npm run dev:kill`.
 - Mock mode (no GitHub account needed): `NODE_ENV=test VITE_MOCK_MODE=true
-  node server/index.js` plus `npx vite --mode test`.
+  ALLOW_MOCK_AUTH=true node server/index.js` plus `npx vite --mode test`.
+  Without `ALLOW_MOCK_AUTH` the server has no session for the demo user, so
+  settings, usage and licence calls all return 401.
 - Build: `npm run build` (prebuild runs a CSS-class guard).
 - Lint: `npm run lint` (`eslint . --max-warnings 0`). Pre-commit hooks run
   eslint --fix plus debug-statement, static-mock-import and raw-z-index guards.
