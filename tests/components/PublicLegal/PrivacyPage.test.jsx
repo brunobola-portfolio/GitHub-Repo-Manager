@@ -56,3 +56,17 @@ describe('PrivacyPage — the hosted instance names a controller and real rights
         expect(screen.getByText(/Danger Zone/i)).toBeInTheDocument()
     })
 })
+
+describe('PrivacyPage — the cookie list matches what the server sets', () => {
+    it('names every cookie the server sets by name, and never says there is only one', async () => {
+        const { readFileSync } = await import('node:fs')
+        const auth = readFileSync('server/routes/auth.js', 'utf8')
+        const named = [...auth.matchAll(/const \w+_COOKIE = '([^']+)'/g)].map((m) => m[1])
+        expect(named).toContain('grm_signed_out')
+        const { container } = render(<PrivacyPage />)
+        const heading = container.querySelector('#cookies')
+        const text = (heading?.closest('section') ?? heading?.parentElement)?.textContent ?? ''
+        for (const name of named) expect(text).toContain(name)
+        expect(text).not.toMatch(/\bone cookie\b/i)
+    })
+})

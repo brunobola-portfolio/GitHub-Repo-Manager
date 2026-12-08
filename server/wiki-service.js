@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, rmSync, readdirSync, readFileSync, writeFileSync
 import { join, relative, dirname, basename, extname } from 'path';
 import { randomUUID } from 'crypto';
 import { getWikiCloneUrl, buildAuthenticatedCloneUrl, orgBaseFor } from './azure-service.js';
-import { isInternalUrl, resolveAndValidateHost } from './lib/url-validator.js';
+import { isInternalUrl, resolveAndValidateHost, GIT_UNTRUSTED_REMOTE_CONFIG } from './lib/url-validator.js';
 import { isTrustedOnPremAzureUrl } from './lib/azure-host-validator.js';
 import { getDataDir } from './lib/data-dir.js';
 import logger from './lib/logger.js';
@@ -200,7 +200,7 @@ async function migrateWiki(config, azureCreds, githubToken, targetOwner, targetR
         mkdirSync(convertedDir, { recursive: true });
 
         const authCloneUrl = buildAuthenticatedCloneUrl(wikiRemoteUrl, pat);
-        const git = simpleGit({ timeout: { block: DEFAULT_TIMEOUT_MS } });
+        const git = simpleGit({ timeout: { block: DEFAULT_TIMEOUT_MS }, config: [...GIT_UNTRUSTED_REMOTE_CONFIG] });
         // --progress keeps simple-git's no-output block timeout from killing a
         // large wiki mid-transfer (see import-service.js).
         await git.clone(authCloneUrl, workDir, ['--progress']);

@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Rate limits behind IIS now count each client once. ARR appends the client's port to X-Forwarded-For, so every new connection used to start a fresh limit.
+- Only the signature-checked webhook receivers skip the CSRF check. The rest of `/webhooks`, including the route that rotates the ingest secret, needs the token again.
+- Import URLs are refused for more private ranges: carrier-grade NAT, benchmark and reserved space, Azure's WireServer, and IPv6 addresses that embed a private IPv4 (NAT64, 6to4). Git no longer follows a redirect from a user-supplied URL.
+- Adding someone to a team emails them only if they have signed in. A GitHub user who never did is no longer emailed, their public address is not stored, and they no longer count as an active user.
+
 ### Fixed
 
-<<<<<<< HEAD
 - **A rollback can undo a migration.** The IIS deploy copies the database
   while the service is stopped, puts it back when it rolls back on its own,
   and offers `-Rollback -RestoreDatabase` for a manual rollback.
@@ -21,7 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A licence key is never lost to a busy mail provider.** A 429 is retried,
   Admin → Licences flags a key whose email never arrived, and "Email key
   again" sends it.
-=======
 - **Billing follows Stripe's events in any order.** A late subscription
   update can no longer put a cancelled customer back on Pro, and a delayed
   first payment that fails never grants a paid plan.
@@ -35,7 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   minute after the return from Stripe, and the licence goes to the address
   typed into Checkout when the account has no public email.
 - Webhook dedupe records older than 90 days are pruned daily.
->>>>>>> origin/main
+- A request body that is not valid JSON, or is too large, is answered as a validation error instead of an internal error, and no longer reaches error tracking.
+- The privacy notice lists both cookies. It said there was one, but signing out sets `grm_signed_out`.
 
 ## [4.28.7] - 2026-12-05
 

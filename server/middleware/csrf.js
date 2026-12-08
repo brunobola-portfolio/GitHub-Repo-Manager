@@ -16,8 +16,8 @@
  *      crypto.timingSafeEqual.
  *
  * Bypass list:
- *   - /api/webhooks/*     — signature-verified (GitHub, Stripe) webhooks
- *   - /api/v1/webhooks/*  — same, under the versioned mount
+ *   - the signature-verified webhook receivers (GitHub, Stripe), by exact
+ *     path: NOT the /webhooks subtree, which also holds session routes
  *   - /api/system/shutdown, /api/v1/system/shutdown
  *                         — managed-mode graceful stop, authenticated by
  *                           loopback + secret token file (routes/system.js)
@@ -47,8 +47,22 @@ const MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
  * an explicit, justified allowlist in AUTH_BYPASS_EXACT below instead.
  */
 const BYPASS_PREFIXES = [
-    '/api/webhooks/',
-    '/api/v1/webhooks/',
+    // Per-install GitHub receiver: /api/v1/webhooks/github/t/<tokenId>.
+    '/api/v1/webhooks/github/t/',
+];
+
+/**
+ * The webhook receivers mounted in server/index.js. They carry no session and
+ * prove themselves with an HMAC signature. The rest of /webhooks is session
+ * routes (POST /webhooks/ingest-token rotates the ingest secret), so a
+ * /webhooks/ prefix bypass let a forged cross-site request through to them.
+ */
+const WEBHOOK_RECEIVERS = [
+    '/api/v1/webhooks/stripe',
+    '/api/v1/webhooks/actions',
+    '/api/webhooks/actions',
+    '/api/v1/webhooks/github',
+    '/api/webhooks/github',
 ];
 
 /**
@@ -123,6 +137,7 @@ export function isCsrfBypassed(url) {
     return (
         BYPASS_PREFIXES.some((prefix) => path.startsWith(prefix))
         || BYPASS_EXACT.includes(path)
+        || WEBHOOK_RECEIVERS.includes(path)
         || AUTH_BYPASS_EXACT.includes(path)
     );
 }

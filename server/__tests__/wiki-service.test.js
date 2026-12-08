@@ -50,7 +50,8 @@ vi.mock('../azure-service.js', async (importOriginal) => {
   }
 })
 
-vi.mock('../lib/url-validator.js', () => ({
+vi.mock('../lib/url-validator.js', async (io) => ({
+    ...(await io()),
   isInternalUrl: vi.fn(() => false),
   resolveAndValidateHost: vi.fn(async () => true),
 }))
