@@ -66,6 +66,8 @@ describe('UsageDashboard — extended quota rows (B2)', () => {
         expect(screen.getByText('3 / 10')).toBeInTheDocument() // deepReview
         expect(screen.getByText('12 / 100')).toBeInTheDocument() // prChat
         expect(screen.getByText('30 / 30')).toBeInTheDocument() // promptTest — at cap
+        // Thousands are grouped as on the pricing page, never '10 / 1000'.
+        expect(screen.getByText('10 / 1,000')).toBeInTheDocument()
     })
 
     it('renders a separate "Migration & Sync" group for the 2 non-AI metered metrics', async () => {

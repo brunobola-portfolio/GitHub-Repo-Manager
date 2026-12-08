@@ -242,7 +242,8 @@ describe('the mark is the generated one', () => {
         const landing = readFileSync('src/components/Landing/LandingPage.jsx', 'utf8')
         // A Github glyph is fine as a link affordance ("View on GitHub"); it is
         // not fine inside the identity block next to the wordmark.
-        const navBlock = landing.slice(landing.indexOf('<AppLogo'), landing.indexOf('Repo Manager'))
+        const logoAt = landing.indexOf('<AppLogo')
+        const navBlock = landing.slice(logoAt, landing.indexOf('RepoManager', logoAt))
         expect(navBlock).not.toContain('<Github')
     })
 })

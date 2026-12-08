@@ -316,8 +316,15 @@ export function PRDetailPanel({ pr, api, onClose, onUpdate, onStartReview, onGen
                                 </Card>
                             )}
 
+                            {/* GitHub refuses to merge a draft, so it gets no merge controls. */}
+                            {isOpen && !isMerged && current.draft && (
+                                <p className="text-sm text-slate-600 dark:text-slate-400">
+                                    This pull request is a draft. Mark it ready for review on GitHub before
+                                    merging it.
+                                </p>
+                            )}
                             {/* Merge section (open PRs only) */}
-                            {isOpen && !isMerged && (
+                            {isOpen && !isMerged && !current.draft && (
                                 <Card className="p-4 border border-emerald-200 dark:border-emerald-800/50 bg-emerald-50/50 dark:bg-emerald-900/10">
                                     <h4 className="text-sm font-semibold text-slate-800 dark:text-slate-200 mb-3 flex items-center gap-2">
                                         <GitMerge className="w-4 h-4 text-emerald-700" />

@@ -386,3 +386,34 @@ describe('PricingPage — resumes a checkout intent carried through sign-in', ()
         await waitFor(() => expect(window.location.search).toBe(''))
     })
 })
+
+/*
+ * The page ignored the signed-in user's plan: a Pro customer back from
+ * Stripe saw "Upgrade to Pro" on the plan they had just bought, which reads
+ * as if the payment had not gone through.
+ */
+describe('PricingPage — the signed-in plan', () => {
+    beforeEach(() => {
+        global.fetch = vi.fn().mockResolvedValue(mockConfigResponse({ stripeEnabled: true, yearlyBillingAvailable: false, prices: {} }))
+    })
+    afterEach(() => { vi.restoreAllMocks() })
+
+    it('marks Pro as the current plan and offers no upgrade to it', async () => {
+        render(<PricingPage currentTier="pro" />)
+        expect(await screen.findByText('Your current plan')).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: /upgrade to pro/i })).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: /contact sales/i })).toBeInTheDocument()
+    })
+
+    it('shows Pro as included for an Enterprise customer', async () => {
+        render(<PricingPage currentTier="enterprise" />)
+        expect(await screen.findByText('Included in Enterprise')).toBeInTheDocument()
+        expect(screen.getAllByText('Your current plan')).toHaveLength(1)
+    })
+
+    it('marks nothing while the plan is unknown', async () => {
+        render(<PricingPage />)
+        expect(await screen.findByRole('button', { name: /upgrade to pro/i })).toBeInTheDocument()
+        expect(screen.queryByText('Your current plan')).not.toBeInTheDocument()
+    })
+})

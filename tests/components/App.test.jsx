@@ -188,7 +188,7 @@ describe('App shell (authenticated, MOCK_MODE=true)', () => {
 
         // Wait for the Header to settle so lazy render errors (if any)
         // surface as console.error before we assert on them.
-        await screen.findByRole('heading', { name: /repo manager/i }, { timeout: 12000 })
+        await screen.findByRole('heading', { name: /repo ?manager/i }, { timeout: 12000 })
 
         const calls = errorSpy.mock.calls.flat().map(String).join('\n')
         expect(calls).not.toMatch(/Cannot access .* before initialization/)
@@ -201,7 +201,7 @@ describe('App shell (authenticated, MOCK_MODE=true)', () => {
         // The app kicks off appLoading=true then flips to false after checkAuth
         // resolves (/api/auth/mock). Wait for the logo heading to appear as a
         // stable anchor.
-        await screen.findByRole('heading', { name: /repo manager/i }, { timeout: 12000 })
+        await screen.findByRole('heading', { name: /repo ?manager/i }, { timeout: 12000 })
 
         // Scope assertions to the DESKTOP <nav> — the mobile nav uses shorter
         // labels ("Repos" not "Repositories") and doesn't include Work Board.
@@ -228,7 +228,7 @@ describe('App shell (authenticated, MOCK_MODE=true)', () => {
         // vitest's 15 s testTimeout so a genuine failure still surfaces as a
         // readable assertion error.
         renderApp()
-        await screen.findByRole('heading', { name: /repo manager/i }, { timeout: 12000 })
+        await screen.findByRole('heading', { name: /repo ?manager/i }, { timeout: 12000 })
 
         // Default view is dashboard — the Dashboard hero h1 (greeting) is lazy-loaded
         // but should appear after a tick.
@@ -263,7 +263,7 @@ describe('App shell (authenticated, MOCK_MODE=true)', () => {
 
     it('pressing ? opens the global keyboard shortcuts help modal', async () => {
         renderApp()
-        await screen.findByRole('heading', { name: /repo manager/i }, { timeout: 12000 })
+        await screen.findByRole('heading', { name: /repo ?manager/i }, { timeout: 12000 })
 
         act(() => {
             // The shortcut listener is bound on document, not window.
@@ -277,7 +277,7 @@ describe('App shell (authenticated, MOCK_MODE=true)', () => {
 
     it('dark-mode toggle flips the .dark class on <html>', async () => {
         renderApp()
-        await screen.findByRole('heading', { name: /repo manager/i }, { timeout: 12000 })
+        await screen.findByRole('heading', { name: /repo ?manager/i }, { timeout: 12000 })
 
         // Start light: the test setup clears localStorage + class, and
         // matchMedia is mocked to "not dark".
@@ -302,7 +302,7 @@ describe('App shell (authenticated, MOCK_MODE=true)', () => {
 // ---------------------------------------------------------------------------
 describe('App hash routing (useAppRouter guard)', () => {
     const settle = () =>
-        screen.findByRole('heading', { name: /repo manager/i }, { timeout: 12000 })
+        screen.findByRole('heading', { name: /repo ?manager/i }, { timeout: 12000 })
 
     // The active view is marked locale-independently on the desktop nav via
     // aria-current="page" — a faster, more reliable signal than waiting on a

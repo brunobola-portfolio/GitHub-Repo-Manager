@@ -1,4 +1,4 @@
-import { Shield, Filter, RefreshCw, Download, CheckCircle2, XCircle, Loader2 } from 'lucide-react'
+import { Shield, RefreshCw, Download, CheckCircle2, XCircle, Loader2 } from 'lucide-react'
 import { PageShell } from '../ui/PageShell'
 import { PageHeader } from '../ui/PageHeader'
 import { Button } from '../ui/Button'
@@ -23,6 +23,10 @@ export function AuditLogPage() {
         verifying, verifyResult, runVerify,
     } = useAuditLog({ limit: 20 })
 
+    // Below Enterprise the table shows the upgrade state. Filters, export and
+    // Verify chain only answered with the same refusal, so they are hidden.
+    const locked = error?.kind === 'upgrade-required'
+
     const actionSelectOptions = [
         { value: '', label: 'All Actions' },
         ...actionOptions.map((a) => ({ value: a, label: a })),
@@ -35,7 +39,7 @@ export function AuditLogPage() {
                 eyebrow="Enterprise"
                 title="Audit Log"
                 description="Every authentication, repo and team change, in an append-only, tamper-evident log."
-                actions={(
+                actions={locked ? null : (
                     <Button
                         variant="secondary"
                         size="sm"
@@ -49,7 +53,7 @@ export function AuditLogPage() {
                 )}
             />
 
-            {verifyResult && (
+            {!locked && verifyResult && (
                 <div className="mb-5">
                     {verifyResult.error ? (
                         <Badge tone="danger" icon={<XCircle className="w-3.5 h-3.5" />}>
@@ -67,20 +71,20 @@ export function AuditLogPage() {
                 </div>
             )}
 
+            {!locked && (
             <div className="flex flex-wrap gap-3 items-end mb-5">
-                <div className="flex flex-col gap-1">
-                    <span id="audit-page-action-label" className="text-xs font-medium text-slate-600 dark:text-slate-400 flex items-center gap-1">
-                        <Filter className="w-3 h-3" /> Action
-                    </span>
+                {/* Same Field label and 44px control height as the date
+                    fields, so the three labels and boxes line up. */}
+                <Field label="Action" htmlFor="audit-page-action">
                     <Select
                         label="Filter by action"
                         value={action}
                         onChange={(v) => setAction(v)}
                         options={actionSelectOptions}
                         loading={actionsLoading}
-                        className="w-52"
+                        className="w-52 [&>button]:h-11"
                     />
-                </div>
+                </Field>
 
                 <Field label="From" htmlFor="audit-page-date-from">
                     <Input id="audit-page-date-from" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
@@ -117,6 +121,7 @@ export function AuditLogPage() {
                     Export JSON
                 </Button>
             </div>
+            )}
 
             <AuditLogTable
                 logs={logs}

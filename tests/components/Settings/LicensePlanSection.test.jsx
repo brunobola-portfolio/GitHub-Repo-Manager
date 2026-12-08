@@ -35,4 +35,15 @@ describe('LicensePlanSection — header uses PanelHeader', () => {
         expect(heading.className).toContain('ds-font-display')
         expect(screen.getByText('Manage your license, plan and usage')).toBeInTheDocument()
     })
+
+    it('without checkout or a license, it says the install is on Free and how to upgrade', async () => {
+        render(
+            <ModalProvider>
+                <LicensePlanSection />
+            </ModalProvider>
+        )
+        expect(await screen.findByRole('heading', { name: 'You are on the Free plan' })).toBeInTheDocument()
+        expect(screen.getByText(/A license key unlocks Pro or Enterprise/)).toBeInTheDocument()
+        expect(screen.queryByText(/Contact your administrator/)).toBeNull()
+    })
 })

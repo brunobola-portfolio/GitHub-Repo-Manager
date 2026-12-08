@@ -58,13 +58,15 @@ export function EmptyState({
       animate="show"
       className="flex flex-col items-center justify-center p-12 text-center"
     >
-      {/* Icon container */}
-      <motion.div
-        variants={listItem}
-        className="w-20 h-20 mb-6 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center ds-elevation-sm"
-      >
-        {Icon && <Icon className="w-10 h-10 text-slate-500 dark:text-slate-400" strokeWidth={2.5} />}
-      </motion.div>
+      {/* No icon, no tile: an empty grey square reads as a broken image. */}
+      {Icon && (
+        <motion.div
+          variants={listItem}
+          className="w-20 h-20 mb-6 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center ds-elevation-sm"
+        >
+          <Icon className="w-10 h-10 text-slate-500 dark:text-slate-400" strokeWidth={2.5} aria-hidden="true" />
+        </motion.div>
+      )}
 
       {/* Title */}
       <motion.h3

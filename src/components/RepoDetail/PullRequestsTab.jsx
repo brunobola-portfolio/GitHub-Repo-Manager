@@ -118,7 +118,10 @@ export function PullRequestsTab({ api, onStartReview, onGenerateDescription }) {
                         await action.run(pr, ctx)
                         setMessage({ type: 'success', text: `${cfg.confirmText || 'Done'} #${pr.number}` })
                     } catch (e) {
-                        setMessage({ type: 'error', text: e.message })
+                        // The toast alone: a banner as well said the same thing twice,
+                        // and the banner showed the raw message. Clear an earlier
+                        // success so it cannot stand next to this failure.
+                        setMessage(null)
                         toast.errorFromException(e, { fallbackTitle: `${cfg.confirmText || action.id} failed` })
                     }
                 },
@@ -127,7 +130,7 @@ export function PullRequestsTab({ api, onStartReview, onGenerateDescription }) {
         }
         // No confirm declared — run directly.
         action.run(pr, ctx).catch((e) => {
-            setMessage({ type: 'error', text: e.message })
+            setMessage(null)
             toast.errorFromException(e, { fallbackTitle: `${action.id} failed` })
         })
     }
@@ -330,10 +333,13 @@ export function PullRequestsTab({ api, onStartReview, onGenerateDescription }) {
                                     // Phones: the actions take their own row under the
                                     // text; beside it they squeezed the title to 3 words/line.
                                     <div role="presentation" className="relative z-10 flex gap-1 shrink-0 basis-full justify-end sm:basis-auto sm:justify-start" onClick={e => e.stopPropagation()}>
-                                        <Button variant="ghost" size="sm" onClick={() => handleMerge(pr)}
-                                            className="text-brand-600 dark:text-brand-400 text-xs">
-                                            <GitMerge className="w-3.5 h-3.5 mr-1" /> Merge
-                                        </Button>
+                                        {/* GitHub refuses to merge a draft. */}
+                                        {!pr.draft && (
+                                            <Button variant="ghost" size="sm" onClick={() => handleMerge(pr)}
+                                                className="text-brand-600 dark:text-brand-400 text-xs">
+                                                <GitMerge className="w-3.5 h-3.5 mr-1" /> Merge
+                                            </Button>
+                                        )}
                                         <Button variant="ghost" size="sm" onClick={() => handleClose(pr)}
                                             className="text-rose-600 dark:text-rose-400 text-xs">
                                             Close

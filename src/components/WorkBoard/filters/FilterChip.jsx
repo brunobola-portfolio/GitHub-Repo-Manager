@@ -17,7 +17,7 @@ export function FilterChip({ label, count, active, onToggle, tone = 'indigo' }) 
             onClick={onToggle}
             whileTap={TAP}
             aria-pressed={active}
-            className={`
+            className={`ds-focus-ring 
                 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-medium transition-colors whitespace-nowrap
                 ${active
                     ? activeClasses

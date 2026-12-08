@@ -193,7 +193,7 @@ function renderApp() {
 }
 
 const settle = () =>
-    screen.findByRole('heading', { name: /repo manager/i }, { timeout: 5000 })
+    screen.findByRole('heading', { name: /repo ?manager/i }, { timeout: 5000 })
 
 const desktopNav = () =>
     screen.getAllByRole('navigation').find((n) => within(n).queryByText('Repositories'))

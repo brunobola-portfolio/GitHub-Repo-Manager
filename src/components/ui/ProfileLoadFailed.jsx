@@ -23,7 +23,7 @@ export function ProfileLoadFailed({ message, status, onRetry, onSignOut }) {
                 </h1>
                 <p className="text-sm leading-relaxed text-slate-500 dark:text-slate-400">
                     {limited
-                        ? 'You are signed in. Repo Manager limits how many requests one account can make in a short window, and that window is used up. It frees up within a few minutes; Try again works as soon as it does.'
+                        ? 'You are signed in. RepoManager limits how many requests one account can make in a short window, and that window is used up. It frees up within a few minutes; Try again works as soon as it does.'
                         : <>You are signed in, but GitHub did not answer. {message ? `(${message})` : ''} This is usually brief.</>}
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-2">

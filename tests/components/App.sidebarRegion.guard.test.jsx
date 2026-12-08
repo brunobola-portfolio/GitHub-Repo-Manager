@@ -172,7 +172,7 @@ function renderApp() {
 }
 
 const settle = () =>
-    screen.findByRole('heading', { name: /repo manager/i }, { timeout: 5000 })
+    screen.findByRole('heading', { name: /repo ?manager/i }, { timeout: 5000 })
 
 // Navigate to the repos view via the `g r` navigation chord (bare `r` no
 // longer navigates — `g` is the chord prefix), then wait for RepoList's own

@@ -78,6 +78,10 @@ export function useFocusTrap(isOpen, onClose, options = {}) {
                 initial.focus()
                 return
             }
+            // A field with autoFocus already holds focus by now; moving it to
+            // the first focusable (usually the close-X) undid that choice.
+            const active = document.activeElement
+            if (ref.current && active && active !== ref.current && ref.current.contains(active)) return
             const firstFocusable = ref.current?.querySelector(FOCUSABLE)
             if (firstFocusable) {
                 firstFocusable.focus()

@@ -81,7 +81,7 @@ export function OrgPanel({
 							initial={{ opacity: 0, y: 10 }}
 							animate={{ opacity: 1, y: 0 }}
 							onClick={() => onSelectOrg('')}
-							className={`w-full flex items-center gap-3 p-3 rounded-xl transition-all border ${!selectedOrg
+							className={`ds-focus-ring w-full flex items-center gap-3 p-3 rounded-xl transition-all border ${!selectedOrg
 								? 'bg-brand-50 dark:bg-brand-900/20 border-brand-200 dark:border-brand-800 ds-elevation-sm'
 								: 'bg-transparent border-transparent hover:bg-slate-100 dark:hover:bg-slate-800'
 								} ${viewMode === 'grid' ? 'flex-col text-center p-4' : ''}`}
@@ -198,7 +198,7 @@ const OrgItem = memo(function OrgItem({ org, isSelected, onClick, viewMode }) {
 			whileTap={TAP}
 			onClick={onClick}
 			title={org.description || org.login}
-			className={`group relative w-full flex items-center gap-3 rounded-xl transition-all duration-[var(--ds-duration-slow)] border ${
+			className={`group relative w-full flex items-center gap-3 rounded-xl transition-all duration-[var(--ds-duration-slow)] border ds-focus-ring ${
 				isSelected
 					? 'bg-brand-50 dark:bg-brand-900/30 border-brand-200 dark:border-brand-800 ds-elevation-lg'
 					: 'bg-white/80 dark:bg-slate-800/60 border-slate-200/50 dark:border-slate-700/40 hover:border-brand-200 dark:hover:border-brand-800/60 hover:shadow-[var(--ds-shadow-lg)]'

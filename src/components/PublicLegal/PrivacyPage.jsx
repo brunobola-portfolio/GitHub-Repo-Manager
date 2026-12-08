@@ -16,7 +16,7 @@
  */
 import { useEffect } from 'react'
 
-const UPDATED = '26 October 2026'
+const UPDATED = '8 December 2026'
 const CONTROLLER_EMAIL = 'suporte@bolalabs.pt'
 const SOURCE_URL = 'https://github.com/brunobola-portfolio/GitHub-Repo-Manager'
 const TECHNICAL_DOC_URL = `${SOURCE_URL}/blob/main/docs/privacy-and-data.md`
@@ -187,10 +187,9 @@ export default function PrivacyPage() {
                             e-mail delays the deletion rather than skipping the notice.
                         </li>
                         <li>
-                            Azure DevOps tokens: kept until you delete them (Settings → Integrations),
-                            or until your account is erased. The automatic 365-day pass covers AI
-                            credentials only — this page said otherwise until 12 September 2026, and
-                            the pass is being extended to cover them.
+                            Azure DevOps tokens: kept until you delete them (Settings → Azure
+                            Credentials), or until your account is erased. The automatic 365-day pass
+                            covers AI credentials only; this page said otherwise until 12 September 2026.
                         </li>
                         <li>
                             Repository and pull-request event data used for dashboards and DORA

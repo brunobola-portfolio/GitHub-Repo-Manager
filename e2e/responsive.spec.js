@@ -6,7 +6,7 @@ test.use({ viewport: { width: 390, height: 844 }, isMobile: true })
 test.describe('Mobile Responsiveness', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/')
-    // The mobile header doesn't render the "Repo Manager" text heading (only
+    // The mobile header doesn't render the "RepoManager" text heading (only
     // an icon img). Use the auto-authenticated avatar as the ready signal —
     // present as soon as useGitHub finishes mock auth.
     await expect(page.getByAltText('dev-user')).toBeVisible({ timeout: 15000 })

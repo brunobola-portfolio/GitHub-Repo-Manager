@@ -4,6 +4,9 @@ import { SectionSpinner } from '../ui/Spinner'
 import { formatUserError } from '../../utils/errors'
 import { apiCall } from '../../utils/api'
 
+// Same grouping as the pricing page ("1,000"), so the two never disagree.
+const fmt = (n) => (typeof n === 'number' ? n.toLocaleString('en-US') : n)
+
 function UsageBar({ label, current, limit }) {
   const isInf = limit === 'Infinity' || limit === Infinity || limit === null || limit === undefined
   const pct = isInf ? 0 : Math.min(100, (current / Math.max(1, limit)) * 100)
@@ -13,7 +16,7 @@ function UsageBar({ label, current, limit }) {
       <div className="flex justify-between text-sm">
         <span className="font-medium">{label}</span>
         <span className="text-slate-600 dark:text-slate-400 text-xs">
-          {isInf ? `${current} (unlimited)` : `${current} / ${limit}`}
+          {isInf ? `${fmt(current)} (unlimited)` : `${fmt(current)} / ${fmt(limit)}`}
         </span>
       </div>
       {!isInf && (

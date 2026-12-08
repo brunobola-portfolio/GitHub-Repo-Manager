@@ -20,8 +20,10 @@ describe('FeatureComparison — plans compared by what changes, not a table', ()
         const p = panel()
         expect(within(p).getByText('10,000')).toBeInTheDocument()
         expect(within(p).getByText('Free: 1,000')).toBeInTheDocument()
-        const lifted = within(p).getByRole('heading', { name: 'Unlimited on Pro' }).parentElement
+        const lifted = within(p).getByRole('heading', { name: 'No per-feature cap on Pro' }).parentElement
         expect(within(lifted).getByText('Semantic Search')).toBeInTheDocument()
+        // Pro AI calls still count toward the 10,000 total, so the block says so.
+        expect(within(lifted).getByText(/share the 10,000 AI queries a month/)).toBeInTheDocument()
         expect(within(lifted).getByText('Free: 375 / month')).toBeInTheDocument()
     })
 
@@ -33,13 +35,19 @@ describe('FeatureComparison — plans compared by what changes, not a table', ()
         expect(within(panel()).getByRole('heading', { name: 'What Enterprise adds' })).toBeInTheDocument()
     })
 
-    it('on Free, the caps say once that each is unlimited on Pro', () => {
+    it('on Free, the caps say once that Pro lifts each one', () => {
         render(<FeatureComparison />)
         fireEvent.click(screen.getByRole('tab', { name: /free/i }))
         const p = panel()
         expect(within(p).getByRole('heading', { name: 'Limits on Free' })).toBeInTheDocument()
-        expect(within(p).getByText('Each one is unlimited on Pro.')).toBeInTheDocument()
+        expect(within(p).getByText("Pro lifts each one. AI features then share Pro's 10,000 AI queries a month.")).toBeInTheDocument()
         expect(within(p).getByText('375 / month')).toBeInTheDocument()
+    })
+
+    it('Enterprise keeps "Unlimited on Enterprise": its AI total has no cap', () => {
+        render(<FeatureComparison />)
+        fireEvent.click(screen.getByRole('tab', { name: /enterprise/i }))
+        expect(within(panel()).queryByRole('heading', { name: 'Unlimited on Enterprise' })).toBeInTheDocument()
     })
 
     it('search narrows both lists, and an empty result offers to clear it', () => {

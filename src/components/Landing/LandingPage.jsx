@@ -140,7 +140,7 @@ export function LandingPage({ onSignIn }) {
                 app icon is the one thing docs/BRAND.md forbids outright. */}
             <AppLogo size={28} className="ds-elevation-md" title="" />
             <span className="font-bold text-slate-800 dark:text-white text-sm ds-font-display">
-              Repo Manager
+              RepoManager
             </span>
           </div>
 

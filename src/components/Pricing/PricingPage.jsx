@@ -7,6 +7,7 @@ import { taxSuffix, taxNote } from '../../utils/priceTax'
 import { FeatureComparison } from './FeatureComparison'
 import { API_BASE_URL } from '../../config'
 import { apiCall } from '../../utils/api'
+import { planStatusFor, TIER_LABEL } from '../../utils/planStatus'
 import { ServiceUnavailable, FeatureError } from '../states'
 import { EASE, SPRING, DURATION } from '../ui/motion'
 
@@ -64,8 +65,8 @@ const TIERS_MONTHLY = [
     features: [
       { label: 'Everything in Free, with every per-feature cap lifted', included: true },
       { label: 'AI queries / month', included: '10,000' },
-      { label: 'Unlimited monthly caps on every AI feature', included: true },
-      { label: 'Unlimited README / Commit / Insights / Deep Review / PR Chat', included: true },
+      { label: 'No per-feature caps inside that total', included: true },
+      { label: 'README / Commit / Insights / Deep Review / PR Chat share it', included: true },
       { label: 'Unlimited Prompt Studio presets', included: true },
       { label: 'Azure DevOps Cloud migration', included: true },
       { label: 'Teams — unlimited', included: true },
@@ -226,7 +227,7 @@ const openSales = () => window.open(salesHref(), '_blank', 'noopener,noreferrer'
 const CHECKOUT_UNAVAILABLE_REASON =
   "Self-serve checkout isn't available here yet. Continue on Free, or contact us about a Pro license."
 
-export function PricingPage({ onGetStarted } = {}) {
+export function PricingPage({ onGetStarted, currentTier = null } = {}) {
   const [isYearly, setIsYearly] = useState(false)
   // Feature-detect yearly billing. The toggle stays hidden until the server
   // confirms a yearly Stripe price is actually configured, so we never show
@@ -554,6 +555,8 @@ export function PricingPage({ onGetStarted } = {}) {
                     : tier.ctaText
               }
               ctaAction={() => handleTierAction(tier.tier)}
+              planStatus={planStatusFor(tier.tier, currentTier)}
+              includedIn={TIER_LABEL[currentTier]}
             />
           ))}
         </motion.div>

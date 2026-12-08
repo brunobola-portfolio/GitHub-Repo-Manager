@@ -111,9 +111,9 @@ export function Header({
                                 each route's PageHeader (e.g. the dashboard greeting). Two
                                 <h1>s on the same page broke Playwright's strict-mode locator
                                 in dashboard-hero.spec; <h2> keeps the heading role for
-                                consumers like findByRole('heading', { name: /repo manager/i }). */}
+                                consumers like findByRole('heading', { name: /repo ?manager/i }). */}
                             <h2 className="ds-text-sm font-semibold text-slate-900 dark:text-slate-100 leading-none ds-font-display truncate">
-                                Repo Manager
+                                RepoManager
                                 <LicenseBadge />
                             </h2>
                             <p className="ds-text-meta text-slate-600 dark:text-slate-400 leading-none mt-0.5">Organize & migrate</p>

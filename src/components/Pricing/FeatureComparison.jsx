@@ -46,66 +46,66 @@ const CATEGORIES = [
       },
       {
         feature: 'Semantic Search',
-        values: ['375 / month', 'Unlimited', 'Unlimited'],
+        values: ['375 / month', 'No separate cap', 'Unlimited'],
       },
       {
         feature: 'Migration Risk Analysis (AI)',
-        values: ['25 / month', 'Unlimited', 'Unlimited'],
+        values: ['25 / month', 'No separate cap', 'Unlimited'],
       },
       {
         // Enforced at ai/migration.js:360,410 since it shipped, and advertised
         // nowhere until now — a Free user met "AI limit reached (25/25)" for a
         // feature no pricing surface had ever named.
         feature: 'Migration Assistant (AI)',
-        values: ['25 / month', 'Unlimited', 'Unlimited'],
+        values: ['25 / month', 'No separate cap', 'Unlimited'],
       },
       {
         feature: 'Repo Insights / Quality Report',
-        values: ['75 / month', 'Unlimited', 'Unlimited'],
+        values: ['75 / month', 'No separate cap', 'Unlimited'],
       },
       {
         feature: 'README Generator (AI)',
-        values: ['25 / month, shared with Studio', 'Unlimited', 'Unlimited'],
+        values: ['25 / month, shared with Studio', 'No separate cap', 'Unlimited'],
       },
       {
         feature: 'README Studio (AI improve)',
-        values: ['Shares the 25 / month above', 'Unlimited', 'Unlimited'],
+        values: ['Shares the 25 / month above', 'No separate cap', 'Unlimited'],
       },
       {
         feature: 'Commit Generator (AI)',
-        values: ['250 / month', 'Unlimited', 'Unlimited'],
+        values: ['250 / month', 'No separate cap', 'Unlimited'],
       },
       {
         feature: 'AI Deep Review (walkthrough + comments + publish)',
-        values: ['10 / month', 'Unlimited', 'Unlimited'],
+        values: ['10 / month', 'No separate cap', 'Unlimited'],
       },
       {
         feature: 'Prompt Studio (custom presets + test runs)',
-        values: ['10 presets · 30 tests / month', 'Unlimited', 'Unlimited'],
+        values: ['10 presets · 30 tests / month', 'Unlimited presets · no separate test cap', 'Unlimited'],
       },
       {
         feature: 'PR Chat (streaming Q&A)',
-        values: ['100 messages / month', 'Unlimited', 'Unlimited'],
+        values: ['100 messages / month', 'No separate cap', 'Unlimited'],
       },
       {
         feature: 'PR slash commands (/describe, /test_plan, /improve)',
-        values: ['30 / month', 'Unlimited', 'Unlimited'],
+        values: ['30 / month', 'No separate cap', 'Unlimited'],
       },
       {
         feature: 'AI Diagram Generator',
-        values: ['15 / month', 'Unlimited', 'Unlimited'],
+        values: ['15 / month', 'No separate cap', 'Unlimited'],
       },
       {
         feature: 'Agent Rules Generator (AGENTS.md / CLAUDE.md)',
-        values: ['20 / month', 'Unlimited', 'Unlimited'],
+        values: ['20 / month', 'No separate cap', 'Unlimited'],
       },
       {
         feature: 'Security Posture AI Summary',
-        values: ['75 / month', 'Unlimited', 'Unlimited'],
+        values: ['75 / month', 'No separate cap', 'Unlimited'],
       },
       {
         feature: 'AI Image Generation (social / hero / logo)',
-        values: ['5 / month', 'Unlimited', 'Unlimited'],
+        values: ['5 / month', 'No separate cap', 'Unlimited'],
       },
     ],
   },
@@ -208,6 +208,11 @@ const PLAN_TABS = TIERS.map((tier, i) => ({
 }))
 
 const sameOnEveryPlan = (row) => row.values.every((v) => v === row.values[0])
+
+// Pro has no per-feature AI caps, but every AI call still counts toward its
+// monthly query total, so those cells say "No separate cap", not "Unlimited".
+const isUncapped = (value) => value === 'Unlimited' || (typeof value === 'string' && /no separate/i.test(value))
+const PRO_AI_TOTAL = CATEGORIES.flatMap((cat) => cat.rows).find((row) => row.feature.startsWith('AI queries / month')).values[1]
 
 /** Plain words for a cell, so a value reads the same in a sentence and in a hint. */
 function describe(value) {
@@ -332,8 +337,9 @@ export function FeatureComparison() {
                 // On a paid plan most differences are the same answer, "no cap";
                 // one block of them reads faster than a column repeating it.
                 const lifted = planIndex > 0
-                  ? rows.filter((row) => row.values[planIndex] === 'Unlimited')
-                  : rows.filter((row) => row.values[1] === 'Unlimited' && row.values[0] !== false)
+                  ? rows.filter((row) => isUncapped(row.values[planIndex]))
+                  : rows.filter((row) => isUncapped(row.values[1]) && row.values[0] !== false)
+                const capsOnTotal = rows.some((row) => typeof row.values[planIndex] === 'string' && /no separate/i.test(row.values[planIndex]))
                 const missing = rows.filter((row) => row.values[planIndex] === false)
                 const rest = rows.filter((row) => !lifted.includes(row) && !missing.includes(row))
                 const higher = TIERS.findIndex((_, i) => i > planIndex && missing.some((row) => row.values[i] !== false))
@@ -352,10 +358,14 @@ export function FeatureComparison() {
                     {lifted.length > 0 && (
                       <div className="mt-4 rounded-xl bg-brand-50/60 dark:bg-brand-500/[0.07] p-4">
                         <h4 className="text-sm font-semibold text-slate-800 dark:text-white">
-                          {planIndex > 0 ? `Unlimited on ${TIERS[planIndex]}` : 'Monthly caps on Free'}
+                          {planIndex === 0 ? 'Monthly caps on Free' : capsOnTotal ? `No per-feature cap on ${TIERS[planIndex]}` : `Unlimited on ${TIERS[planIndex]}`}
                         </h4>
                         <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                          {planIndex > 0 ? 'The Free limit is shown under each one.' : 'Each one is unlimited on Pro.'}
+                          {planIndex === 0
+                            ? `Pro lifts each one. AI features then share Pro's ${PRO_AI_TOTAL} AI queries a month.`
+                            : capsOnTotal
+                              ? `AI features share the ${PRO_AI_TOTAL} AI queries a month. The Free limit is shown under each one.`
+                              : 'The Free limit is shown under each one.'}
                         </p>
                         <ul className="mt-3 grid gap-x-6 gap-y-2.5 sm:grid-cols-2">
                           {lifted.map((row) => (

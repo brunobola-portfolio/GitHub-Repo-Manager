@@ -42,6 +42,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Webhook dedupe records older than 90 days are pruned daily.
 - A request body that is not valid JSON, or is too large, is answered as a validation error instead of an internal error, and no longer reaches error tracking.
 - The privacy notice lists both cookies. It said there was one, but signing out sets `grm_signed_out`.
+- The privacy notice no longer promises that the 365-day clean-up will cover Azure DevOps tokens. It does not, and the page now names the right Settings tab.
+- Pro AI features are no longer sold as "Unlimited". Pro has no per-feature caps, but every AI call counts toward its 10,000 monthly queries; the pricing page, comparison, README and Settings now say so.
+- The pricing page shows "Your current plan" on the plan you have, and "Included in Pro" on the plans below it, instead of selling them again.
+- Draft pull requests show a note instead of Merge, and a failed pull-request action reports its error once.
+- The locked Audit Log hides Verify, filters and export until the plan includes it.
+- A repository card's "…" menu acts on that repository unless it is part of a multi-selection, and opening it no longer selects the card.
+- Icons inside search and text fields are visible again.
+- On phones, the selected tab scrolls into view. On wide screens, Settings tabs wrap instead of being cut off.
+- Activate License and Create Repository open with the cursor in their first field, not on Close.
+- Settings → License & Plan says which plan is active when checkout is not set up, and usage reads `0 / 1,000` like the pricing page.
+- Empty states without an icon no longer show a blank grey tile, README code blocks are readable (13px, not 10.3px), and organisation cards and animated buttons show the brand focus ring.
+- The demo never offers "Sign in" after a 401; there is no session to renew there.
+- The header and landing page write the short name as "RepoManager".
 
 ## [4.28.7] - 2026-12-05
 
