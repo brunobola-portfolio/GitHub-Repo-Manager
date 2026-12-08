@@ -228,7 +228,7 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64'))"
 openssl rand -base64 48
 ```
 
-Rotate secrets by updating the environment variable and restarting the server. After rotating `SESSION_SECRET`, all existing sessions are invalidated (users must log in again). After rotating `CREDENTIAL_ENCRYPTION_KEY`, any encrypted BYOK credentials stored under the old key will fail to decrypt — re-save credentials via the BYOK settings page.
+Rotate secrets by updating the environment variable and restarting the server. After rotating `SESSION_SECRET`, all existing sessions are invalidated (users must log in again). To rotate `CREDENTIAL_ENCRYPTION_KEY` without losing stored credentials, set the new key as `CREDENTIAL_ENCRYPTION_KEY` and the old one as `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS`, then restart. Existing BYOK keys, Azure DevOps PATs and session tokens keep decrypting with the old key, and every new write is encrypted with the new one. Remove `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` only after the stored credentials have been re-saved; anything still under the old key stops decrypting at that point.
 
 ---
 

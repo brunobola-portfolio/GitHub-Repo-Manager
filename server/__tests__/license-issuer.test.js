@@ -401,6 +401,18 @@ describe('issuing with a period end', () => {
         expect(mail.subject).not.toMatch(/renewed/)
     })
 
+    it('the email links to the terms on this install, never to a fixed upstream host', async () => {
+        vi.mocked(generateLicenseKey).mockResolvedValue(fakeKey('lid-t'))
+        setupDb([[/SELECT license_key/, makeStmt()], [/INSERT OR IGNORE INTO issued_licenses/, makeStmt()]])
+        const { config } = await import('../config.js')
+        const { issueLicenseForCheckout } = await import('../lib/license-issuer.js')
+        await issueLicenseForCheckout(OPTS)
+        const [mail] = sendEmail.mock.calls[0]
+        expect(mail.html).toContain(`href="${config.frontendUrl}/terms"`)
+        expect(mail.text).toContain(`${config.frontendUrl}/terms`)
+        expect(mail.text).toMatch(/14-day right of withdrawal/)
+    })
+
     it('a renewal says so instead of thanking the customer for subscribing again', async () => {
         vi.mocked(generateLicenseKey).mockResolvedValue(fakeKey('lid-r'))
         setupDb([[/SELECT license_key/, makeStmt()], [/INSERT OR IGNORE INTO issued_licenses/, makeStmt()]])

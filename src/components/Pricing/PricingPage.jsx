@@ -561,10 +561,19 @@ export function PricingPage({ onGetStarted, currentTier = null } = {}) {
           ))}
         </motion.div>
 
-        {taxNote(billing) && (
-          <p className="-mt-14 sm:-mt-20 mb-20 sm:mb-28 text-center text-xs text-slate-500 dark:text-slate-400 max-w-2xl mx-auto">
-            {taxNote(billing)}
-          </p>
+        {(taxNote(billing) || selfServe) && (
+          <div className="-mt-14 sm:-mt-20 mb-20 sm:mb-28 flex flex-col gap-2 text-center text-xs text-slate-500 dark:text-slate-400 max-w-2xl mx-auto">
+            {taxNote(billing) && <p>{taxNote(billing)}</p>}
+            {selfServe && (
+              <p>
+                Paid plans are sold under the{' '}
+                <a href="/terms" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-slate-700 dark:hover:text-slate-200">
+                  Terms of service
+                </a>
+                , which cover renewal, cancelling and your 14-day right of withdrawal.
+              </p>
+            )}
+          </div>
         )}
 
         {/* ── Feature comparison table ── */}

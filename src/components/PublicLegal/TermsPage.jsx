@@ -28,7 +28,7 @@
 import { useEffect } from 'react'
 import { getSupport } from '../../utils/supportContact'
 
-const UPDATED = '26 October 2026'
+const UPDATED = '8 December 2026'
 const CONTROLLER_EMAIL = 'suporte@bolalabs.pt'
 const SOURCE_URL = 'https://github.com/brunobola-portfolio/GitHub-Repo-Manager'
 const LICENCE_URL = `${SOURCE_URL}/blob/main/LICENSE`
@@ -92,8 +92,10 @@ export default function TermsPage() {
                     </p>
                     <p>
                         What a subscription buys is capacity and service on this instance: higher
-                        monthly AI and API ceilings, more API keys, and support. It never buys a
-                        product feature that free users do not have, and it never buys AI inference —
+                        monthly AI and API ceilings, more API keys, and support. Pro never buys a
+                        product feature that free users do not have. Enterprise, agreed by e-mail,
+                        adds three administration features: the audit log with export, the AI
+                        key-health console and the dead-letter queue console. No plan buys AI inference —
                         you configure your own provider key and that provider bills you directly. The
                         tier-by-tier detail lives in the{' '}
                         <a href={SUBSCRIPTION_DOC_URL} className="underline" target="_blank" rel="noopener noreferrer">
@@ -128,8 +130,10 @@ export default function TermsPage() {
                     <p>
                         Pro is <strong>€19 per month</strong>, charged in euros, <strong>excluding
                         VAT</strong>. VAT is calculated at checkout from your billing address and
-                        shown before you pay: 23% in Portugal, your own country&apos;s rate elsewhere
-                        in the EU, and none outside it. A business in another EU country that enters
+                        shown before you pay: 23% in mainland Portugal, your own country&apos;s rate
+                        elsewhere in the EU, and none outside it. The checkout does not calculate the
+                        regional rates of Madeira or the Azores: if your billing address is there,
+                        write to us before you buy. A business in another EU country that enters
                         a valid VAT number is invoiced without VAT under the reverse-charge rule.
                         Stripe — not this service — handles the payment and issues the invoice.
                         Card details never reach our servers.
@@ -175,6 +179,26 @@ export default function TermsPage() {
                         but if the service did not do what this page says it does, write to us and
                         say so. Refunds for a service that failed are not a favour.
                     </p>
+                    {/* The law requires the trader to offer this model form even though
+                        using it is optional; the wording follows the statutory model. */}
+                    <p>
+                        If you prefer a form, you may copy this one into an e-mail. Using it is
+                        optional.
+                    </p>
+                    <blockquote className="border-l-2 border-slate-300 dark:border-slate-600 pl-4 text-slate-600 dark:text-slate-300">
+                        <p>To: BolaLabs, Portugal, Europe — {CONTROLLER_EMAIL}</p>
+                        <p className="mt-2">
+                            I/We (*) hereby give notice that I/We (*) withdraw from my/our (*) contract
+                            for the provision of the following service: GitHub Repo Manager subscription
+                            (plan: …).
+                        </p>
+                        <p className="mt-2">Ordered on: …</p>
+                        <p>Name of consumer(s): …</p>
+                        <p>Address of consumer(s): …</p>
+                        <p>Signature of consumer(s) (only if this form is sent on paper): …</p>
+                        <p>Date: …</p>
+                        <p className="mt-2 text-sm">(*) Delete as appropriate.</p>
+                    </blockquote>
                 </Section>
 
                 <Section id="availability" title="Availability">

@@ -141,8 +141,12 @@ export default function PrivacyPage() {
                             e-mail.
                         </li>
                         <li>
-                            <strong>Stripe</strong> — only if you buy a paid plan, and only what its
-                            own hosted checkout requires. Card details never reach this service.
+                            <strong>Stripe</strong> — only if you buy a paid plan: your e-mail, the
+                            name and billing address you enter at checkout, a VAT number if you add
+                            one, and your card details. The address sets the VAT rate and the VAT
+                            number decides reverse charge, so both appear on the invoice. This service
+                            keeps only the Stripe customer and subscription identifiers and the
+                            subscription status. Card details never reach it.
                         </li>
                     </ul>
                     <p>
@@ -198,6 +202,11 @@ export default function PrivacyPage() {
                         <li>
                             Security audit log: retained for the life of the deployment, for the
                             reason given above.
+                        </li>
+                        <li>
+                            Invoices and payment records: kept for the period tax law requires, which
+                            is 10 years in Portugal. Erasing your account does not erase them; they
+                            stay with Stripe and BolaLabs for that period only.
                         </li>
                     </ul>
                 </Section>
