@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 
 const selection = {
     selectedIds: new Set(),
@@ -21,7 +21,14 @@ const { RepoList } = await import('../../../src/components/RepoList/index.jsx')
 const repos = [
     { id: 1, name: 'alpha', full_name: 'me/alpha', owner: { login: 'me' }, private: false, stargazers_count: 0, forks_count: 0, updated_at: '2026-12-01T00:00:00Z' },
     { id: 2, name: 'beta', full_name: 'me/beta', owner: { login: 'me' }, private: false, stargazers_count: 0, forks_count: 0, updated_at: '2026-12-02T00:00:00Z' },
+    { id: 3, name: 'gamma', full_name: 'me/gamma', owner: { login: 'me' }, private: false, stargazers_count: 0, forks_count: 0, updated_at: '2026-12-03T00:00:00Z' },
 ]
+
+/** The card's own ⋮; with a selection, the selection bar has one too. */
+function openCardMenu(name) {
+    const card = screen.getAllByTestId('repo-card').find((c) => within(c).queryByText(name))
+    fireEvent.click(within(card).getByRole('button', { name: 'More actions' }))
+}
 
 function renderList() {
     return render(
@@ -39,7 +46,7 @@ describe('RepoList — the repo menu and the selection', () => {
 
     it('opens the menu from ⋮ without selecting the repo', () => {
         renderList()
-        fireEvent.click(screen.getAllByRole('button', { name: 'More actions' })[0])
+        openCardMenu('alpha')
         expect(selection.selectRepos).not.toHaveBeenCalled()
     })
 
@@ -57,14 +64,14 @@ describe('RepoList — which repos the menu acts on', () => {
     it('acts on its own repo when ⋮ is opened on a repo outside the selection', () => {
         selection.selectedIds = new Set([2, 3])
         renderList()
-        fireEvent.click(screen.getAllByRole('button', { name: 'More actions' })[0])
+        openCardMenu('alpha')
         expect(screen.queryByText(/repositories selected/i)).not.toBeInTheDocument()
     })
 
     it('acts on the whole selection when its repo is part of it', () => {
         selection.selectedIds = new Set([1, 2])
         renderList()
-        fireEvent.click(screen.getAllByRole('button', { name: 'More actions' })[0])
+        openCardMenu('alpha')
         expect(screen.getByText(/2 repositories selected/i)).toBeInTheDocument()
     })
 })
