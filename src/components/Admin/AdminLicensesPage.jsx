@@ -15,7 +15,7 @@
 import { useState, useEffect, useCallback, useId } from 'react'
 import { createPortal } from 'react-dom'
 import { motion } from 'framer-motion'
-import { KeyRound, RefreshCw, ShieldAlert, ShieldCheck, ChevronDown, Ban, RotateCcw, Undo2 } from 'lucide-react'
+import { KeyRound, RefreshCw, ShieldAlert, ShieldCheck, ChevronDown, Ban, RotateCcw, Undo2, Send } from 'lucide-react'
 import { SectionSpinner } from '../ui/Spinner'
 import { Button } from '../ui/Button'
 import { Badge } from '../ui/Badge'
@@ -24,7 +24,7 @@ import { PageHeader } from '../ui/PageHeader'
 import { EmptyState } from '../ui/EmptyState'
 import { Checkbox, Textarea } from '../ui/form'
 import { useToast } from '../../hooks/useToast'
-import { listLicenses, listInstalls, blockInstall, unblockInstall, rotateLicense } from '../../api/admin-licenses'
+import { listLicenses, listInstalls, blockInstall, unblockInstall, rotateLicense, resendLicense } from '../../api/admin-licenses'
 import { DURATION } from '../ui/motion'
 
 const LEVEL = {
@@ -159,6 +159,20 @@ function LicenseRow({ license, onChanged }) {
         if (next && installs === null) loadInstalls()
     }
 
+    const [resending, setResending] = useState(false)
+    const resend = async () => {
+        setResending(true)
+        try {
+            await resendLicense(license.subRef)
+            toast.success('Key emailed to the customer again.')
+            onChanged()
+        } catch (err) {
+            reportError(toast, err, "Couldn't email the key")
+        } finally {
+            setResending(false)
+        }
+    }
+
     const afterAction = async (message) => {
         toast.success(message)
         setAction(null)
@@ -178,6 +192,7 @@ function LicenseRow({ license, onChanged }) {
                     <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-slate-900 dark:text-slate-100 break-words">{license.org || license.holder || 'Unnamed licence'}</span>
                         <Badge tone="brand" size="xs">{license.tier ?? 'unknown'}</Badge>
+                        {license.keyEmailed === false && <Badge tone="warning" size="xs">Key not emailed</Badge>}
                     </div>
                     <p className={`mt-0.5 text-xs ${muted} break-all`}>
                         {license.holder && license.org ? `${license.holder} · ` : ''}<span className="font-mono">{license.subRef}</span>
@@ -210,10 +225,16 @@ function LicenseRow({ license, onChanged }) {
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                         <p className={`text-xs ${muted}`}>Key valid until {when(license.expiresAt)} · last check-in {when(license.lastSeen)}</p>
                         {!license.subRef.startsWith('lid:') && (
-                            <Button variant="outline-danger" size="sm" onClick={() => setAction({ kind: 'rotate' })} disabled={installs === null}>
-                                <RotateCcw className="w-4 h-4" />
-                                Rotate key
-                            </Button>
+                            <div className="flex flex-wrap gap-2">
+                                <Button variant="outline" size="sm" onClick={resend} disabled={resending}>
+                                    <Send className="w-4 h-4" />
+                                    {resending ? 'Sending…' : 'Email key again'}
+                                </Button>
+                                <Button variant="outline-danger" size="sm" onClick={() => setAction({ kind: 'rotate' })} disabled={installs === null}>
+                                    <RotateCcw className="w-4 h-4" />
+                                    Rotate key
+                                </Button>
+                            </div>
                         )}
                     </div>
                 </div>

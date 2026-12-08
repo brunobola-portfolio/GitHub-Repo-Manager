@@ -154,6 +154,9 @@ describe('startUpdate — installed mode (setup.exe handoff)', () => {
         const snapshotPath = path.join(updatesDir(dataDir), `pre-update-${CURRENT_VERSION}.db`);
         expect(existsSync(snapshotPath)).toBe(true);
         expect(readFileSync(snapshotPath, 'utf8')).toBe('sqlite-bytes');
+        // The boot backup is usually under 6 h old, and the default floor then
+        // skipped this snapshot on nearly every update.
+        expect(runDbBackupOnceImpl).toHaveBeenCalledWith(expect.objectContaining({ minIntervalHours: 0 }));
     });
 });
 

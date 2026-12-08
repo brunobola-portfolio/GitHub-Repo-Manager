@@ -52,7 +52,8 @@ vi.mock('../middleware/auth.js', async () => {
     },
   }
 })
-vi.mock('../lib/url-validator.js', () => ({
+vi.mock('../lib/url-validator.js', async (io) => ({
+    ...(await io()),
   assertSafeExternalUrl: vi.fn(() => true),
   resolveAndValidateHost: vi.fn(async () => true),
   isInternalUrl: vi.fn(() => false),

@@ -259,13 +259,14 @@ router.get('/callback', authRouteLimiter, async (req, res) => {
 
         // Upsert User
         const stmt = db.prepare(`
-            INSERT INTO users (id, username, avatar_url, email, last_login)
-            VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+            INSERT INTO users (id, username, avatar_url, email, last_login, signed_in_at)
+            VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
             ON CONFLICT(id) DO UPDATE SET
                 username = excluded.username,
                 avatar_url = excluded.avatar_url,
                 email = excluded.email,
-                last_login = CURRENT_TIMESTAMP
+                last_login = CURRENT_TIMESTAMP,
+                signed_in_at = COALESCE(users.signed_in_at, CURRENT_TIMESTAMP)
         `);
         stmt.run(userData.id, userData.login, userData.avatar_url, userData.email || null);
 
@@ -365,13 +366,14 @@ router.post('/mock', (req, res) => {
     };
 
     const stmt = db.prepare(`
-        INSERT INTO users (id, username, avatar_url, email, last_login)
-        VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+        INSERT INTO users (id, username, avatar_url, email, last_login, signed_in_at)
+        VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT(id) DO UPDATE SET
             username = excluded.username,
             avatar_url = excluded.avatar_url,
             email = excluded.email,
-            last_login = CURRENT_TIMESTAMP
+            last_login = CURRENT_TIMESTAMP,
+            signed_in_at = COALESCE(users.signed_in_at, CURRENT_TIMESTAMP)
     `);
     stmt.run(mockUser.id, mockUser.username, mockUser.avatar_url, mockUser.email);
 

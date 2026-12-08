@@ -153,16 +153,19 @@ router.post('/:id/members', requireAuth, validateBody(teamMemberSchema), async (
         // If not, we could search GitHub and add to cache, but for now strict local check or partial add
         let user = db.prepare('SELECT * FROM users WHERE username = ?').get(username);
 
-        // If user not found locally, try to fetch from GitHub to "cache" them
+        // Someone who never signed in gets a placeholder row: no email (we
+        // have no consent to keep or use their public GitHub address) and no
+        // last_login, which would otherwise default to now and count them as
+        // an active user. Signing in fills both.
         if (!user) {
             try {
                 const { data: ghUser } = await githubApi(`/users/${username}`, req.session.accessToken);
                 db.prepare(`
-                    INSERT INTO users (id, username, avatar_url, email)
-                    VALUES (?, ?, ?, ?)
+                    INSERT INTO users (id, username, avatar_url, email, last_login)
+                    VALUES (?, ?, ?, NULL, NULL)
                     ON CONFLICT(id) DO UPDATE SET username=excluded.username
-                `).run(ghUser.id, ghUser.login, ghUser.avatar_url, ghUser.email);
-                user = { id: ghUser.id, username: ghUser.login, email: ghUser.email };
+                `).run(ghUser.id, ghUser.login, ghUser.avatar_url);
+                user = { id: ghUser.id, username: ghUser.login, email: null, signed_in_at: null };
             } catch (e) {
                 return errorResponse(res, 404, 'User not found on GitHub', 'USER_NOT_FOUND');
             }
@@ -183,8 +186,10 @@ router.post('/:id/members', requireAuth, validateBody(teamMemberSchema), async (
         // channel; the UI surfaces `notified` to tell the admin whether the
         // new member was actually told.
         const team = db.prepare('SELECT name FROM teams WHERE id = ?').get(req.params.id);
+        // Only people who signed in themselves are emailed: a team admin
+        // must not be able to send mail from this domain to any GitHub user.
         const { notified } = await notifyMemberAdded({
-            email: user.email,
+            email: user.signed_in_at ? user.email : null,
             username,
             teamName: team?.name || 'a team',
             addedByUsername: req.session.userLogin || req.session.user?.username || null,

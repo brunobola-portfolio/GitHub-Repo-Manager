@@ -4,6 +4,7 @@
  */
 
 import { promises as dns } from 'dns';
+import { BlockList, isIP } from 'node:net';
 
 /**
  * Strict synchronous SSRF guard for untrusted request URLs.
@@ -72,68 +73,16 @@ export function assertSafeExternalUrl(raw, opts = {}) {
         throw new Error(`ssrf_guard: hostname "${hostname}" is not a public address`);
     }
 
-    // IPv4 literal checks
-    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(hostname)) {
-        const parts = hostname.split('.').map(Number);
-        if (parts.some(p => p > 255)) {
-            throw new Error('ssrf_guard: invalid ipv4 literal');
-        }
-        // 0.0.0.0/8
-        if (parts[0] === 0) throw new Error('ssrf_guard: ipv4 0.0.0.0/8 blocked');
-        // 127.0.0.0/8 loopback
-        if (parts[0] === 127) throw new Error('ssrf_guard: ipv4 loopback blocked');
-        // 10.0.0.0/8
-        if (parts[0] === 10) throw new Error('ssrf_guard: ipv4 rfc1918 10.0.0.0/8 blocked');
-        // 172.16.0.0/12
-        if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) {
-            throw new Error('ssrf_guard: ipv4 rfc1918 172.16.0.0/12 blocked');
-        }
-        // 192.168.0.0/16
-        if (parts[0] === 192 && parts[1] === 168) {
-            throw new Error('ssrf_guard: ipv4 rfc1918 192.168.0.0/16 blocked');
-        }
-        // 169.254.0.0/16 link-local (includes AWS/GCP/Azure IMDS 169.254.169.254)
-        if (parts[0] === 169 && parts[1] === 254) {
-            throw new Error('ssrf_guard: ipv4 link-local blocked');
-        }
+    // IP literals go through the same range list as resolved addresses, so
+    // the two checks cannot drift apart. Node's URL parser has already turned
+    // 0x7f.1 or 2130706433 into dotted form; anything else that looks like an
+    // address but is not one is refused.
+    if (/^[\d.]+$/.test(hostname) && !isIP(hostname)) {
+        throw new Error('ssrf_guard: invalid ipv4 literal');
     }
-
-    // IPv6 literal checks — URL parses "[::1]" into hostname "::1"
-    if (hostname.includes(':')) {
-        // Loopback and unspecified
-        if (hostname === '::1' || hostname === '::') {
-            throw new Error('ssrf_guard: ipv6 loopback/unspecified blocked');
-        }
-        // Link-local fe80::/10
-        if (/^fe[89ab][0-9a-f]?:/i.test(hostname)) {
-            throw new Error('ssrf_guard: ipv6 link-local blocked');
-        }
-        // Unique local fc00::/7
-        if (/^f[cd][0-9a-f]{2}:/i.test(hostname)) {
-            throw new Error('ssrf_guard: ipv6 unique-local blocked');
-        }
-        // IPv4-mapped IPv6 — can appear in two forms:
-        //   dotted   : ::ffff:127.0.0.1
-        //   hex pair : ::ffff:7f00:1   (Node's URL normaliser emits this)
-        const mappedDotted = hostname.match(/^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i);
-        const mappedHex = hostname.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i);
-        let v4Parts = null;
-        if (mappedDotted) {
-            v4Parts = mappedDotted[1].split('.').map(Number);
-        } else if (mappedHex) {
-            const hi = parseInt(mappedHex[1], 16);
-            const lo = parseInt(mappedHex[2], 16);
-            v4Parts = [(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff];
-        }
-        if (v4Parts && v4Parts.length === 4) {
-            const [a, b] = v4Parts;
-            if (a === 0 || a === 127 || a === 10 ||
-                (a === 172 && b >= 16 && b <= 31) ||
-                (a === 192 && b === 168) ||
-                (a === 169 && b === 254)) {
-                throw new Error('ssrf_guard: ipv4-mapped ipv6 points at private range');
-            }
-        }
+    const range = isIP(hostname) ? blockedRange(hostname) : null;
+    if (range) {
+        throw new Error(`ssrf_guard: ${range} address blocked`);
     }
 
     return parsed;
@@ -240,12 +189,72 @@ export function assertSafeAIEndpoint(raw, { provider } = {}) {
     return assertSafeExternalUrl(raw, { allowHttp: false });
 }
 
-function isPrivateIpv4Parts(parts) {
-    const [a, b] = parts;
-    return a === 0 || a === 127 || a === 10 ||
-        (a === 172 && b >= 16 && b <= 31) ||
-        (a === 192 && b === 168) ||
-        (a === 169 && b === 254);
+/**
+ * Every range a server-side request must never reach. Beyond loopback and
+ * RFC1918: CGNAT (100.64/10, where some clouds put internal services),
+ * benchmark (198.18/15), the IETF and documentation blocks, multicast and
+ * reserved space, and Azure's WireServer (168.63.129.16), which answers
+ * every VM much like the metadata endpoint does.
+ */
+const BLOCKED_RANGES = [
+    ['this-network', 'ipv4', [['0.0.0.0', 8]]],
+    ['loopback', 'ipv4', [['127.0.0.0', 8]]],
+    ['rfc1918', 'ipv4', [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16]]],
+    ['carrier-grade nat', 'ipv4', [['100.64.0.0', 10]]],
+    ['link-local', 'ipv4', [['169.254.0.0', 16]]],
+    ['azure wireserver', 'ipv4', [['168.63.129.16', 32]]],
+    ['ietf reserved', 'ipv4', [['192.0.0.0', 24], ['192.88.99.0', 24], ['198.18.0.0', 15]]],
+    ['documentation', 'ipv4', [['192.0.2.0', 24], ['198.51.100.0', 24], ['203.0.113.0', 24]]],
+    ['multicast or reserved', 'ipv4', [['224.0.0.0', 4], ['240.0.0.0', 4]]],
+    ['loopback', 'ipv6', [['::', 128], ['::1', 128]]],
+    ['ietf reserved', 'ipv6', [['100::', 64], ['2001:db8::', 32]]],
+    ['unique-local', 'ipv6', [['fc00::', 7]]],
+    ['link-local', 'ipv6', [['fe80::', 10]]],
+    ['multicast', 'ipv6', [['ff00::', 8]]],
+].map(([name, family, subnets]) => {
+    const list = new BlockList();
+    for (const [net, prefix] of subnets) list.addSubnet(net, prefix, family);
+    return { name, family, list };
+});
+
+/** `asFamily` is how `ip` is written; `family` picks which rules to try. */
+function rangeOf(ip, family, asFamily = family) {
+    return BLOCKED_RANGES.find((r) => r.family === family && r.list.check(ip, asFamily))?.name ?? null;
+}
+
+function expandIpv6(ip) {
+    let text = ip;
+    const dotted = text.match(/(\d{1,3}(?:\.\d{1,3}){3})$/);
+    if (dotted) {
+        const [a, b, c, d] = dotted[1].split('.').map(Number);
+        text = `${text.slice(0, -dotted[1].length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
+    }
+    const [head, tail] = text.split('::');
+    const left = head ? head.split(':') : [];
+    const right = tail ? tail.split(':') : [];
+    const fill = text.includes('::') ? 8 - left.length - right.length : 0;
+    const groups = [...left, ...Array(Math.max(fill, 0)).fill('0'), ...right].map((g) => parseInt(g, 16));
+    return groups.length === 8 && groups.every((g) => g >= 0 && g <= 0xffff) ? groups : null;
+}
+
+/**
+ * IPv6 forms that carry the IPv4 address the packet really goes to: NAT64
+ * (64:ff9b::/96) and 6to4 (2002::/16). BlockList already maps ::ffff:a.b.c.d
+ * onto the IPv4 rules; these two it does not.
+ */
+function embeddedIpv4(ip) {
+    const g = expandIpv6(ip);
+    if (!g) return null;
+    let hi;
+    let lo;
+    if (g[0] === 0x64 && g[1] === 0xff9b && g.slice(2, 6).every((x) => x === 0)) {
+        [hi, lo] = [g[6], g[7]];
+    } else if (g[0] === 0x2002) {
+        [hi, lo] = [g[1], g[2]];
+    } else {
+        return null;
+    }
+    return [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff].join('.');
 }
 
 /**
@@ -254,35 +263,37 @@ function isPrivateIpv4Parts(parts) {
  * as private (block).
  */
 export function isPrivateAddress(address) {
-    if (!address || typeof address !== 'string') return true;
-    const ip = address.toLowerCase();
-
-    if (ip.includes(':')) {
-        // IPv6
-        if (ip === '::' || ip === '::1') return true;
-        if (/^fe[89ab][0-9a-f]:/i.test(ip)) return true;   // link-local fe80::/10
-        if (/^f[cd][0-9a-f]{2}:/i.test(ip)) return true;   // unique-local fc00::/7
-        // IPv4-mapped IPv6 — dotted (::ffff:10.0.0.1) or hex (::ffff:a00:1)
-        const mappedDotted = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
-        if (mappedDotted) {
-            return isPrivateIpv4Parts(mappedDotted[1].split('.').map(Number));
-        }
-        const mappedHex = ip.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-        if (mappedHex) {
-            const hi = parseInt(mappedHex[1], 16);
-            const lo = parseInt(mappedHex[2], 16);
-            return isPrivateIpv4Parts([(hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff]);
-        }
-        return false;
-    }
-
-    const parts = ip.split('.').map(Number);
-    if (parts.length === 4 && parts.every(p => Number.isInteger(p) && p >= 0 && p <= 255)) {
-        return isPrivateIpv4Parts(parts);
-    }
-    // Not a recognisable address — block.
-    return true;
+    return blockedRange(address) !== null;
 }
+
+/**
+ * The name of the non-public range an address falls in, or null when it is
+ * public. Unparseable input is named too, so it is blocked.
+ */
+export function blockedRange(address) {
+    if (!address || typeof address !== 'string') return 'unparseable';
+    const ip = address.toLowerCase().replace(/%.*$/, '');
+    const family = isIP(ip);
+    if (family === 4) return rangeOf(ip, 'ipv4');
+    if (family !== 6) return 'unparseable';
+    // ::ffff:a.b.c.d: BlockList matches IPv4-mapped addresses against the
+    // IPv4 rules, so a mapped private address is caught here.
+    const mapped = rangeOf(ip, 'ipv4', 'ipv6');
+    if (mapped) return `${mapped} (ipv4-mapped, private range)`;
+    const direct = rangeOf(ip, 'ipv6');
+    if (direct) return direct;
+    const inner = embeddedIpv4(ip);
+    const embedded = inner ? rangeOf(inner, 'ipv4') : null;
+    return embedded ? `${embedded} (embedded in ipv6, private range)` : null;
+}
+
+/**
+ * Git options for fetching from a URL the user supplied. The URL is checked
+ * before git runs, but git follows a redirect on its first request, so a
+ * public host could bounce the fetch to a private address. With redirects
+ * off, a moved repository fails instead.
+ */
+export const GIT_UNTRUSTED_REMOTE_CONFIG = Object.freeze(['http.followRedirects=false']);
 
 /**
  * Resolve hostname and check if it points to a private/internal IP (DNS

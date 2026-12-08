@@ -230,9 +230,13 @@ export default function PrivacyPage() {
 
                 <Section id="cookies" title="Cookies and browser storage">
                     <p>
-                        One cookie: the session cookie that keeps you signed in
-                        (<code>httpOnly</code>, <code>Secure</code>, <code>SameSite=Lax</code>). It is
-                        strictly necessary, so there is no consent banner to click. The app also keeps
+                        Two cookies, both <code>httpOnly</code>, <code>Secure</code> and{' '}
+                        <code>SameSite=Lax</code>. The session cookie keeps you signed in. After you
+                        sign out, <code>grm_signed_out</code> remembers that for up to 30 days, so the
+                        next sign-in asks GitHub which account to use instead of silently signing you
+                        back into the same one; it holds no identifier and is removed when you sign in
+                        again. Both are strictly necessary, so there is no consent banner to click.
+                        The app also keeps
                         a few preferences in your browser's local storage — theme, whether you have
                         seen the product tour, dismissed notices — which never leave your device.
                     </p>

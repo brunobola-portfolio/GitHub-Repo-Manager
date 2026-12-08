@@ -10,7 +10,7 @@ import { join } from 'path';
 import { randomUUID } from 'crypto';
 import logger from './lib/logger.js';
 import { detectTool } from './lib/env/detect.js';
-import { isInternalUrl, resolveAndValidateHost } from './lib/url-validator.js';
+import { isInternalUrl, resolveAndValidateHost, GIT_UNTRUSTED_REMOTE_CONFIG } from './lib/url-validator.js';
 import { isTrustedOnPremAzureUrl } from './lib/azure-host-validator.js';
 import { getDataDir } from './lib/data-dir.js';
 import {
@@ -63,7 +63,7 @@ async function validateSourceUrl(url, credentials) {
 
     const authUrl = credentials ? embedCredentials(url, credentials) : url;
     try {
-        const git = simpleGit();
+        const git = simpleGit({ config: [...GIT_UNTRUSTED_REMOTE_CONFIG] });
         await git.listRemote(['--heads', authUrl]);
         return { valid: true };
     } catch (e) {
@@ -490,7 +490,7 @@ async function importRepository(params) {
         onProgress('cloning', `Cloning from source...`, 25);
 
         mkdirSync(workDir, { recursive: true });
-        const git = simpleGit({ timeout: { block: DEFAULT_TIMEOUT_MS }, abort: abortController.signal });
+        const git = simpleGit({ timeout: { block: DEFAULT_TIMEOUT_MS }, abort: abortController.signal, config: [...GIT_UNTRUSTED_REMOTE_CONFIG] });
         // --progress: simple-git's `block` timeout fires after 5 minutes with no
         // output, and a non-TTY clone prints nothing while it transfers — every
         // repo that took longer than 5 minutes to download was killed with

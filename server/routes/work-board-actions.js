@@ -111,7 +111,7 @@ const draftCommentBodySchema = z.object({
 const draftCommentLimiter = rateLimit({
     windowMs: 60 * 60 * 1000, // 1 hour
     max: 10,
-    keyGenerator: (req) => `draft-comment:${req.session?.userId ?? ipKeyGenerator(req)}`,
+    keyGenerator: (req) => `draft-comment:${req.session?.userId ?? ipKeyGenerator(req.ip)}`,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many draft requests — try again in an hour', code: 'rate_limited' },
@@ -126,7 +126,7 @@ const draftCommentLimiter = rateLimit({
 const suggestActionLimiter = rateLimit({
     windowMs: 60 * 60 * 1000, // 1 hour
     max: 10,
-    keyGenerator: (req) => `suggest-action:${req.session?.userId ?? ipKeyGenerator(req)}`,
+    keyGenerator: (req) => `suggest-action:${req.session?.userId ?? ipKeyGenerator(req.ip)}`,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many suggestion requests — try again in an hour', code: 'rate_limited' },

@@ -61,12 +61,14 @@ function makeApp() {
     return app;
 }
 
+// All three signed in themselves; a placeholder a team added is never emailed
+// (teams-member-notify.test.js).
 function seedUsers() {
-    testDb.prepare(`INSERT OR IGNORE INTO users (id, username, avatar_url, email) VALUES (?, ?, ?, ?)`)
+    testDb.prepare(`INSERT OR IGNORE INTO users (id, username, avatar_url, email, signed_in_at) VALUES (?, ?, ?, ?, datetime('now'))`)
         .run(1, 'alice', 'https://example.com/a.png', null);
-    testDb.prepare(`INSERT OR IGNORE INTO users (id, username, avatar_url, email) VALUES (?, ?, ?, ?)`)
+    testDb.prepare(`INSERT OR IGNORE INTO users (id, username, avatar_url, email, signed_in_at) VALUES (?, ?, ?, ?, datetime('now'))`)
         .run(2, 'bob', 'https://example.com/b.png', null);
-    testDb.prepare(`INSERT OR IGNORE INTO users (id, username, avatar_url, email) VALUES (?, ?, ?, ?)`)
+    testDb.prepare(`INSERT OR IGNORE INTO users (id, username, avatar_url, email, signed_in_at) VALUES (?, ?, ?, ?, datetime('now'))`)
         .run(3, 'carol', 'https://example.com/c.png', 'carol@example.com');
 }
 

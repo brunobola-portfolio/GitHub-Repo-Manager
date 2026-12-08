@@ -5,7 +5,7 @@
 **Authentication:** GitHub OAuth via session cookies, or an API key sent as `Authorization: Bearer grm_live_...`. Most endpoints require an authenticated session (`requireAuth` middleware). The server never exposes raw access tokens to the client.
 **CSRF:** All mutating `/api/*` requests (non-GET/HEAD/OPTIONS) require a valid `X-CSRF-Token` header. The OAuth flow and signature-verified webhooks are exempt.
 **Request validation:** Write endpoints validate their JSON body with Zod (`validateBody` middleware). An invalid body returns `400 { error, code: 'VALIDATION_ERROR' }` — see [Shared Response Envelopes](#shared-response-envelopes).
-**Total Endpoints:** 363 route handlers (350 across `server/routes/**` — 79 route files, recounted via `grep -rEc "^\s*router\.(get|post|put|patch|delete)\(" server/routes` — plus 13 app-level routes mounted directly in `server/index.js`: webhooks, health, the browser error-report tunnel `/api/monitoring/tunnel`, `/robots.txt`, `/sitemap.xml`, the RFC 9116 contact file at `/.well-known/security.txt` (and its legacy root spelling), and the brand guide at `/brand`). This document gives full entries for the public-facing and recently-changed surface; lower-level internal routes are summarised under [Additional Endpoints](#additional-endpoints-grouped).
+**Total Endpoints:** 364 route handlers (351 across `server/routes/**` — 79 route files, recounted via `grep -rEc "^\s*router\.(get|post|put|patch|delete)\(" server/routes` — plus 13 app-level routes mounted directly in `server/index.js`: webhooks, health, the browser error-report tunnel `/api/monitoring/tunnel`, `/robots.txt`, `/sitemap.xml`, the RFC 9116 contact file at `/.well-known/security.txt` (and its legacy root spelling), and the brand guide at `/brand`). This document gives full entries for the public-facing and recently-changed surface; lower-level internal routes are summarised under [Additional Endpoints](#additional-endpoints-grouped).
 
 ---
 
@@ -5368,6 +5368,7 @@ Operator API of the issuing instance, gated with `requireAuth` + `requireAdmin`,
 | `POST` | `/api/admin/licenses/:subRef/installs/:seq/block` | Admin | Stop renewals for the installation and the rest of its machine (`license.install.block`) |
 | `POST` | `/api/admin/licenses/:subRef/installs/:seq/unblock` | Admin | Vouch for one installation: lift its block and, after a rotation, send it the new key (`license.install.unblock`) |
 | `POST` | `/api/admin/licenses/:subRef/rotate` | Admin | Body `{ keep: [seq…], reason }`. New key (same holder, plan, end date) emailed; other keys revoked; unkept installations blocked → `{ lid, revoked, blocked, emailDelivered }`. `404 no_live_key`, `503 not_an_issuer`, `400 not_a_subscription` |
+| `POST` | `/api/admin/licenses/:subRef/resend` | Admin | Email the live key again, rebuilt from `issued_licenses`, to the holder's address (`license.resend`) → `{ data: { emailDelivered: true } }`. `409` with `code` `no_live_key` / `no_address` / `email_not_configured`, `502 send_failed`, `400 not_a_subscription` |
 
 ### Admin — AI probe stats (`/api/admin/ai/*`)
 

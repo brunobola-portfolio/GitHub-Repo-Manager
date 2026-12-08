@@ -39,9 +39,17 @@
          previous install, renamed back), and the service restarted from it.
 
     WHAT IS NEVER TOUCHED. DATA_DIR lives outside the install tree precisely
-    so an upgrade cannot reach it — the database, the .env and the logs are
-    not part of the swap and are not in the backup. Migrations run at boot,
-    from the application itself.
+    so an upgrade cannot reach it: the .env and the logs are not part of the
+    swap and are not in the backup. Migrations run at boot, from the
+    application itself.
+
+    THE DATABASE. A new build migrates the database when it boots, and an
+    older build refuses to start on a newer schema. So with the service
+    stopped, step 4 copies DATA_DIR\manager.db (and its -wal/-shm files) to
+    <AppRoot>.db-<stamp>. The automatic rollback in step 8 puts that copy
+    back, because nothing has been written since. A manual -Rollback later
+    does not: by then the copy is missing every payment and change made
+    since the deploy, so it only restores the database with -RestoreDatabase.
 
 .PARAMETER ZipPath
     Path to the release zip on disk. Required unless -FromRelease, -Rollback
@@ -64,6 +72,16 @@
 .PARAMETER Rollback
     Restore the most recent backup (or -BackupName) and restart. Runs the same
     verification afterwards.
+
+.PARAMETER RestoreDatabase
+    With -Rollback: also put back the database copy taken before the deploy
+    being undone. Everything written since that deploy is lost, and the
+    script prints the copy's time first. Needed when the undone version
+    migrated the schema, because the older build will not start on it.
+
+.PARAMETER DataDir
+    Where manager.db lives. Read from the service's .env (GRM_ENV_FILE ->
+    DATA_DIR) when omitted.
 
 .PARAMETER ListBackups
     Print the available backups and exit.
@@ -100,6 +118,10 @@ param(
     [switch] $Rollback,
 
     [string] $BackupName,
+
+    [switch] $RestoreDatabase,
+
+    [string] $DataDir,
 
     [switch] $ListBackups,
 
@@ -278,6 +300,72 @@ function Start-App {
     Write-Ok 'Service running'
 }
 
+# ---------------------------------------------------------- database copy ----
+function Get-EnvValue {
+    param([string] $Path, [string] $Key)
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $null }
+    foreach ($line in Get-Content -LiteralPath $Path) {
+        if ($line -match "^\s*$([regex]::Escape($Key))\s*=\s*(.*)$") {
+            $value = $Matches[1].Trim().Trim('"').Trim("'")
+            if ($value) { return $value }
+        }
+    }
+    return $null
+}
+
+# install-service.ps1 hands the service its .env through NSSM's
+# AppEnvironmentExtra (GRM_ENV_FILE=...), which NSSM keeps in the registry.
+function Resolve-DataDir {
+    param([string] $Name, [string] $Explicit)
+    if ($Explicit) { return $Explicit }
+    $key = "HKLM:\SYSTEM\CurrentControlSet\Services\$Name\Parameters"
+    $extra = (Get-ItemProperty -Path $key -Name AppEnvironmentExtra -ErrorAction SilentlyContinue).AppEnvironmentExtra
+    $envFile = $null
+    foreach ($pair in @($extra)) {
+        if ($pair -match '^GRM_ENV_FILE=(.+)$') { $envFile = $Matches[1] }
+    }
+    return Get-EnvValue -Path $envFile -Key 'DATA_DIR'
+}
+
+$DbFiles = @('manager.db', 'manager.db-wal', 'manager.db-shm')
+
+function Save-DbCopy {
+    param([string] $From, [string] $To)
+    if (-not (Test-Path -LiteralPath (Join-Path $From 'manager.db'))) { return $false }
+    New-Item -ItemType Directory -Path $To -Force | Out-Null
+    # The copy sits beside the app, outside DATA_DIR, so it would inherit the
+    # app's parent ACL. It holds the same user data and key hashes as the live
+    # database: take DATA_DIR's effective ACL, inherited rules made explicit,
+    # before any file lands in it.
+    $acl = Get-Acl -LiteralPath $From
+    $acl.SetAccessRuleProtection($true, $true)
+    Set-Acl -LiteralPath $To -AclObject $acl
+    foreach ($name in $DbFiles) {
+        $src = Join-Path $From $name
+        if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src -Destination (Join-Path $To $name) -Force }
+    }
+    return $true
+}
+
+# The copy is the whole database as it was: a -wal or -shm left by the newer
+# build would be replayed onto the old file, so those are removed first.
+function Restore-DbCopy {
+    param([string] $From, [string] $To)
+    foreach ($name in $DbFiles) {
+        $live = Join-Path $To $name
+        if (Test-Path -LiteralPath $live) { Remove-Item -LiteralPath $live -Force }
+        $saved = Join-Path $From $name
+        if (Test-Path -LiteralPath $saved) { Copy-Item -LiteralPath $saved -Destination $live -Force }
+    }
+}
+
+function Get-DbCopies {
+    param([string] $Root)
+    $parent = Split-Path -Parent $Root
+    $leaf = Split-Path -Leaf $Root
+    Get-ChildItem -Path $parent -Directory -Filter "$leaf.db-*" -ErrorAction SilentlyContinue | Sort-Object Name -Descending
+}
+
 function Copy-TreeFast {
     # robocopy, multi-threaded: the fallback when a rename is refused. /MIR
     # makes $To an exact copy of $From (extra files removed). Exit codes 0-7
@@ -390,11 +478,25 @@ if ($Rollback) {
 
     Assert-Admin
 
+    $dbCopy = Get-DbCopies -Root $AppRoot | Select-Object -First 1
+    $rollbackDataDir = Resolve-DataDir -Name $ServiceName -Explicit $DataDir
+    if ($RestoreDatabase) {
+        if (-not $dbCopy) { throw 'No database copy to restore.' }
+        if (-not $rollbackDataDir) { throw 'Could not find DATA_DIR; pass -DataDir.' }
+    }
+
     Write-Section '2. Restoring'
     [void](Stop-App -Name $ServiceName)
     # A copy, not a rename: the chosen backup stays available after this.
     Copy-TreeFast -From $chosen.FullName -To $AppRoot
     Write-Ok 'Content restored'
+    if ($RestoreDatabase) {
+        Write-WarnLn "Restoring the database as of $($dbCopy.CreationTime.ToString('yyyy-MM-dd HH:mm:ss')); everything written since is lost."
+        Restore-DbCopy -From $dbCopy.FullName -To $rollbackDataDir
+        Write-Ok 'Database restored' $dbCopy.FullName
+    } elseif ($dbCopy) {
+        Write-Step "Database left as it is. If this version will not start on it, run again with -RestoreDatabase to use $($dbCopy.Name) (taken $($dbCopy.CreationTime.ToString('yyyy-MM-dd HH:mm')); later changes are lost)."
+    }
     Start-App -Name $ServiceName
 
     Write-Section '3. Verifying'
@@ -473,6 +575,16 @@ Write-Section '4. Stopping the service'
 $downSince = Get-Date
 [void](Stop-App -Name $ServiceName)
 
+$dataDirResolved = Resolve-DataDir -Name $ServiceName -Explicit $DataDir
+$dbCopyPath = "$AppRoot.db-$stamp"
+$dbSaved = $false
+if ($dataDirResolved -and (Save-DbCopy -From $dataDirResolved -To $dbCopyPath)) {
+    $dbSaved = $true
+    Write-Ok 'Database copied while stopped' $dbCopyPath
+} else {
+    Write-WarnLn 'No database copy taken (DATA_DIR not found; pass -DataDir). A rollback will not be able to undo a migration.'
+}
+
 Write-Section '5. Swapping'
 try {
     $mode = Invoke-Swap -Root $AppRoot -Incoming $newRoot -Keep $backupPath
@@ -505,6 +617,8 @@ if ($verdict.Ok) {
         Remove-Item $old.FullName -Recurse -Force -ErrorAction SilentlyContinue
         Write-Step "Removed $($old.Name)"
     }
+    Get-DbCopies -Root $AppRoot | Select-Object -Skip $KeepBackups |
+        ForEach-Object { Remove-Item $_.FullName -Recurse -Force -ErrorAction SilentlyContinue; Write-Step "Removed $($_.Name)" }
     Write-Ok "Keeping the $KeepBackups most recent"
     # Versions set aside by an automatic rollback: keep the latest for its logs.
     Get-ChildItem -Path (Split-Path -Parent $AppRoot) -Directory -Filter "$(Split-Path -Leaf $AppRoot).failed-*" -ErrorAction SilentlyContinue |
@@ -525,6 +639,13 @@ Write-Section '8. Rolling back'
 # counted as a backup) and the previous install renames back.
 $failedPath = "$AppRoot.failed-$stamp"
 [void](Invoke-Swap -Root $AppRoot -Incoming $backupPath -Keep $failedPath)
+# The failed build may have migrated the schema on boot, and the previous
+# build refuses a newer one. Nothing else has written since the copy, so
+# putting it back loses nothing.
+if ($dbSaved) {
+    Restore-DbCopy -From $dbCopyPath -To $dataDirResolved
+    Write-Ok 'Database restored to its pre-deploy copy'
+}
 Start-App -Name $ServiceName
 
 $after = Test-Health -Url $HealthUrl -ExpectVersion $null -TimeoutSeconds $HealthTimeoutSeconds

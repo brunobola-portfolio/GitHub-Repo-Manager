@@ -29,7 +29,7 @@ const VALID_ACTIONS = new Set(['pin', 'unpin', 'mute', 'unmute', 'track', 'untra
 const interpretLimiter = rateLimit({
     windowMs: 60 * 60 * 1000, // 1 hour
     max: 30,
-    keyGenerator: (req) => `wb-ai-interpret:${req.session?.userId ?? ipKeyGenerator(req)}`,
+    keyGenerator: (req) => `wb-ai-interpret:${req.session?.userId ?? ipKeyGenerator(req.ip)}`,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many AI requests — slow down and try again shortly', code: 'rate_limited' },

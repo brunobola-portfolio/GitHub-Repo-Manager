@@ -15,6 +15,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import express from 'express'
 import session from 'express-session'
 import request from 'supertest'
+import { readFileSync } from 'node:fs'
 import {
     requireCsrfToken,
     ensureCsrfToken,
@@ -42,7 +43,7 @@ function buildApp() {
     })
 
     // Bypass-list endpoints — should work without a token.
-    app.post('/api/webhooks/stripe', (_req, res) => res.json({ webhook: 'ok' }))
+    app.post('/api/v1/webhooks/stripe', (_req, res) => res.json({ webhook: 'ok' }))
     app.post('/api/auth/callback', (_req, res) => res.json({ auth: 'ok' }))
 
     // Protected mutation — should require the CSRF header.
@@ -64,7 +65,7 @@ describe('CSRF middleware', () => {
     })
 
     it('isCsrfBypassed recognises webhook prefixes and the narrow auth-mutation allowlist (B-19)', () => {
-        expect(isCsrfBypassed('/api/webhooks/stripe')).toBe(true)
+        expect(isCsrfBypassed('/api/v1/webhooks/stripe')).toBe(true)
         expect(isCsrfBypassed('/api/v1/webhooks/github')).toBe(true)
         expect(isCsrfBypassed('/api/repos/touch')).toBe(false)
         expect(isCsrfBypassed('/api/auth-tricky/callback')).toBe(false) // no trailing slash match
@@ -153,7 +154,7 @@ describe('CSRF middleware', () => {
 
     it('Stripe webhook POST works without a CSRF token (bypass list)', async () => {
         const res = await request(app)
-            .post('/api/webhooks/stripe')
+            .post('/api/v1/webhooks/stripe')
             .send({ any: 'payload' })
         expect(res.status).toBe(200)
         expect(res.body).toEqual({ webhook: 'ok' })
@@ -218,5 +219,24 @@ describe('CSRF middleware', () => {
             .send({})
         expect(res.status).toBe(403)
         expect(res.body.code).toBe('csrf_invalid')
+    })
+})
+
+describe('the webhook bypass covers the receivers and nothing else', () => {
+    const index = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+    const receivers = [...index.matchAll(/app\.post\('(\/api(?:\/v1)?\/webhooks\/[^']+)'/g)].map((m) => m[1])
+
+    it('lets every signature-verified receiver in server/index.js through', () => {
+        expect(receivers.length).toBeGreaterThanOrEqual(5)
+        for (const path of receivers) {
+            expect(isCsrfBypassed(path.replace(':tokenId', 'abc123')), path).toBe(true)
+        }
+    })
+
+    it('still checks the session routes under /webhooks', () => {
+        // POST /webhooks/ingest-token rotates the ingest secret with a session.
+        expect(isCsrfBypassed('/api/v1/webhooks/ingest-token')).toBe(false)
+        expect(isCsrfBypassed('/api/webhooks/ingest-token')).toBe(false)
+        expect(isCsrfBypassed('/api/v1/webhooks/anything-new')).toBe(false)
     })
 })
