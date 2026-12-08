@@ -119,7 +119,9 @@ export function PullRequestsTab({ api, onStartReview, onGenerateDescription }) {
                         setMessage({ type: 'success', text: `${cfg.confirmText || 'Done'} #${pr.number}` })
                     } catch (e) {
                         // The toast alone: a banner as well said the same thing twice,
-                        // and the banner showed the raw message.
+                        // and the banner showed the raw message. Clear an earlier
+                        // success so it cannot stand next to this failure.
+                        setMessage(null)
                         toast.errorFromException(e, { fallbackTitle: `${cfg.confirmText || action.id} failed` })
                     }
                 },
@@ -128,6 +130,7 @@ export function PullRequestsTab({ api, onStartReview, onGenerateDescription }) {
         }
         // No confirm declared — run directly.
         action.run(pr, ctx).catch((e) => {
+            setMessage(null)
             toast.errorFromException(e, { fallbackTitle: `${action.id} failed` })
         })
     }

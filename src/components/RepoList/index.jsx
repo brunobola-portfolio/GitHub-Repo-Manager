@@ -219,7 +219,10 @@ export function RepoList({
 			{repoMenu && (
 				<RepoContextMenu
 					repo={repoMenu.repo}
-					selectedRepos={selectedIds.size > 1 ? repos.filter(r => selectedIds.has(r.id)) : []}
+					// Batch mode only when this repo is part of the selection. The ⋮
+					// button does not select, so a menu opened on an unselected repo
+					// must act on that repo, never on a selection it is not in.
+					selectedRepos={selectedIds.size > 1 && selectedIds.has(repoMenu.repo.id) ? repos.filter(r => selectedIds.has(r.id)) : []}
 					x={repoMenu.x}
 					y={repoMenu.y}
 					onClose={() => setRepoMenu(null)}

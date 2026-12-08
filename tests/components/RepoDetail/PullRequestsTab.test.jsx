@@ -153,3 +153,21 @@ describe('PullRequestsTab — drafts and failures', () => {
         expect(screen.queryByText('raw-internal-detail')).not.toBeInTheDocument()
     })
 })
+
+describe('PullRequestsTab — an earlier success never stands next to a failure', () => {
+    it('clears the "Merge #42" banner when the next action fails', async () => {
+        const user = userEvent.setup()
+        const api = makeApi({ updatePull: vi.fn().mockRejectedValue(new Error('nope')) })
+        renderWithProviders(<PullRequestsTab api={api} onStartReview={vi.fn()} onGenerateDescription={vi.fn()} />)
+        await waitFor(() => expect(screen.getByText('Fix the thing')).toBeInTheDocument())
+
+        await user.click(screen.getByRole('button', { name: /^Merge$/i }))
+        await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Merge$/i }))
+        expect(await screen.findByText('Merge #42')).toBeInTheDocument()
+
+        await user.click(screen.getByRole('button', { name: /^Close$/i }))
+        await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Close PR$/i }))
+        await waitFor(() => expect(api.updatePull).toHaveBeenCalled())
+        await waitFor(() => expect(screen.queryByText('Merge #42')).not.toBeInTheDocument())
+    })
+})

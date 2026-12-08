@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 
 const selection = {
@@ -48,5 +48,23 @@ describe('RepoList — the repo menu and the selection', () => {
         const title = screen.getAllByText('alpha')[0]
         fireEvent.contextMenu(title)
         expect(selection.selectRepos).toHaveBeenCalledWith([1])
+    })
+})
+
+describe('RepoList — which repos the menu acts on', () => {
+    afterEach(() => { selection.selectedIds = new Set() })
+
+    it('acts on its own repo when ⋮ is opened on a repo outside the selection', () => {
+        selection.selectedIds = new Set([2, 3])
+        renderList()
+        fireEvent.click(screen.getAllByRole('button', { name: 'More actions' })[0])
+        expect(screen.queryByText(/repositories selected/i)).not.toBeInTheDocument()
+    })
+
+    it('acts on the whole selection when its repo is part of it', () => {
+        selection.selectedIds = new Set([1, 2])
+        renderList()
+        fireEvent.click(screen.getAllByRole('button', { name: 'More actions' })[0])
+        expect(screen.getByText(/2 repositories selected/i)).toBeInTheDocument()
     })
 })
