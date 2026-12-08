@@ -112,3 +112,17 @@ export function updateWhatsNew(readme, { version, date, title }) {
     const label = title ? `What's new in v${short} — ${title}` : `What's new in v${short}`
     return readme.replace(re, `[${label}](CHANGELOG.md#${changelogAnchor(version, date)})`)
 }
+
+/**
+ * Whether the CI workflow on the commit about to be released passed. `run` is
+ * one entry of `gh run list --json status,conclusion,url` for that commit, or
+ * undefined when CI never ran on it. Anything but a completed success refuses:
+ * a release cut from a red or unfinished main ships what CI has not vouched for.
+ */
+export function ciVerdict(run, sha) {
+    const short = String(sha || '').slice(0, 9)
+    if (!run) return { ok: false, reason: `No CI run found for ${short} on main. Push it and wait for CI first.` }
+    if (run.status !== 'completed') return { ok: false, reason: `CI on ${short} is still ${run.status}: wait for it (${run.url}).` }
+    if (run.conclusion !== 'success') return { ok: false, reason: `CI on ${short} ended as ${run.conclusion} (${run.url}). Fix main before releasing.` }
+    return { ok: true, reason: `CI passed on ${short}` }
+}
