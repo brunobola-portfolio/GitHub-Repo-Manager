@@ -554,11 +554,11 @@ network, and a build that happens twice can differ twice.
 | 1 | Package opens, carries `server/` + `dist/`, version matches its file name |
 | 2 | Free disk covers the new content next to the install |
 | 3 | New version unpacked beside the install (same volume) and its version checked — **while the old one keeps serving** |
-| 4 | Service stopped — releases file handles, and stops traffic hitting a half-swapped tree |
+| 4 | Service stopped — releases file handles, and stops traffic hitting a half-swapped tree. Then `manager.db` (with its `-wal`/`-shm`) is copied to `<AppRoot>.db-<stamp>` |
 | 5 | Swap by two directory renames: the running install becomes the backup, the unpacked one becomes the install. If a rename is refused, a verified multi-threaded copy; if even that is blocked, the previous install is restored and the service restarted on it |
 | 6 | Service started |
 | 7 | `/api/health` reports **the version just installed**, `/api/health/ready` reports every dependency ok |
-| 8 | If step 7 fails: automatic rollback — the previous install renames back, the failed one is kept as `.failed-<stamp>` for its logs |
+| 8 | If step 7 fails: automatic rollback — the previous install renames back, the database copy from step 4 is put back (the failed build may have migrated it, and the older build refuses a newer schema), and the failed one is kept as `.failed-<stamp>` for its logs |
 
 The service is down only for step 5 and the restart: seconds. Copying the
 ~37,000-file tree with the service stopped, as earlier versions of the script
@@ -568,9 +568,11 @@ Step 7 is the one that matters most. A health check that only asks "are you
 alive?" passes when the old build is still running — healthy, and not what you
 deployed.
 
-**`DATA_DIR` is never touched.** The database, the `.env` and the logs live
-outside the install tree precisely so an upgrade cannot reach them. Migrations
-run at boot, from the application.
+**`DATA_DIR` stays outside the swap.** The database, the `.env` and the logs
+live outside the install tree so an upgrade cannot replace them. Migrations run
+at boot, from the application, which is why step 4 copies the database first.
+The script finds `DATA_DIR` through the service's `GRM_ENV_FILE`; pass
+`-DataDir` if it cannot.
 
 Other things it does:
 
@@ -583,7 +585,15 @@ Other things it does:
 
 # Go back (most recent, or -BackupName)
 .\deploy\iis\deploy.ps1 -AppRoot C:\apps\GitHubRepoManager -Rollback
+
+# ...and the database too, when the version being undone migrated it.
+# Everything written since that deploy (payments included) is lost.
+.\deploy\iis\deploy.ps1 -AppRoot C:\apps\GitHubRepoManager -Rollback -RestoreDatabase
 ```
+
+A manual rollback leaves the database alone unless you pass
+`-RestoreDatabase`: days after a deploy, the copy no longer holds what
+customers did since.
 
 Three backups are kept by default (`-KeepBackups`). Re-run
 `install-service.ps1` instead if the Node version or the `.env` location

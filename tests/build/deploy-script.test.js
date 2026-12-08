@@ -155,3 +155,52 @@ describe('HSTS asks only for what can be honoured', () => {
         expect(hsts).toMatch(/includeSubDomains:\s*true/)
     })
 })
+
+/*
+ * A new build migrates the database on boot and an older build refuses a
+ * newer schema, so rolling back a release that migrated left the site down:
+ * nothing had copied the database before the swap.
+ */
+describe('the IIS deploy keeps a database copy it can roll back to', () => {
+    const src = readFileSync(SCRIPT, 'utf8')
+
+    it('copies the database while the service is stopped, before the swap', () => {
+        const stop = src.indexOf("Write-Section '4. Stopping the service'")
+        const copy = src.indexOf('Save-DbCopy -From $dataDirResolved')
+        const swap = src.indexOf("Write-Section '5. Swapping'")
+        expect(stop).toBeGreaterThan(-1)
+        expect(copy).toBeGreaterThan(stop)
+        expect(swap).toBeGreaterThan(copy)
+    })
+
+    it('puts the copy back in the automatic rollback, before the old build starts', () => {
+        const rollback = src.indexOf("Write-Section '8. Rolling back'")
+        const restore = src.indexOf('Restore-DbCopy -From $dbCopyPath', rollback)
+        const start = src.indexOf('Start-App -Name $ServiceName', rollback)
+        expect(restore).toBeGreaterThan(rollback)
+        expect(start).toBeGreaterThan(restore)
+    })
+
+    it('restores the database on a manual rollback only when asked', () => {
+        // Days later the copy is missing every payment since the deploy.
+        const manual = src.slice(src.indexOf('if ($Rollback) {'), src.indexOf('# ---- Deploy path'))
+        expect(manual).toMatch(/if \(\$RestoreDatabase\) \{[\s\S]*Restore-DbCopy -From \$dbCopy\.FullName/)
+        expect(manual.match(/Restore-DbCopy/g)).toHaveLength(1)
+    })
+
+    it('locks the copy down with DATA_DIR ACL before any file lands in it', () => {
+        // The copy sits outside DATA_DIR and would otherwise inherit a wider ACL.
+        const fn = src.slice(src.indexOf('function Save-DbCopy'), src.indexOf('function Restore-DbCopy'))
+        const lock = fn.indexOf('Set-Acl -LiteralPath $To -AclObject $acl')
+        expect(fn).toMatch(/\$acl = Get-Acl -LiteralPath \$From/)
+        expect(fn).toMatch(/SetAccessRuleProtection\(\$true, \$true\)/)
+        expect(lock).toBeGreaterThan(-1)
+        expect(fn.indexOf('Copy-Item')).toBeGreaterThan(lock)
+    })
+
+    it('drops a -wal or -shm left by the newer build when restoring', () => {
+        const fn = src.slice(src.indexOf('function Restore-DbCopy'), src.indexOf('function Get-DbCopies'))
+        expect(fn).toMatch(/Remove-Item -LiteralPath \$live/)
+        expect(src).toMatch(/\$DbFiles = @\('manager\.db', 'manager\.db-wal', 'manager\.db-shm'\)/)
+    })
+})

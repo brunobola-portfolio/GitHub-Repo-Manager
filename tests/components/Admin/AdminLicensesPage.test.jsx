@@ -14,6 +14,7 @@ const mockApi = vi.hoisted(() => ({
     blockInstall: vi.fn(),
     unblockInstall: vi.fn(),
     rotateLicense: vi.fn(),
+    resendLicense: vi.fn(),
 }))
 vi.mock('@/api/admin-licenses', () => mockApi)
 
@@ -48,6 +49,17 @@ describe('AdminLicensesPage', () => {
         expect(screen.getByText('5 / 2')).toBeInTheDocument()
         expect(screen.getByText('Within plan')).toBeInTheDocument()
         expect(screen.getByText(/1 suspected sharing/)).toBeInTheDocument()
+    })
+
+    it('flags a key whose email never arrived and emails it again', async () => {
+        mockApi.listLicenses.mockResolvedValue([{ ...LICENSES[0], keyEmailed: false }, LICENSES[1]])
+        mockApi.resendLicense.mockResolvedValue({ emailDelivered: true })
+        render(<AdminLicensesPage />)
+        expect(await screen.findByText('Key not emailed')).toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: /Acme, Lda/ }))
+        fireEvent.click(await screen.findByRole('button', { name: /Email key again/ }))
+        await waitFor(() => expect(mockApi.resendLicense).toHaveBeenCalledWith('sub_shared'))
+        await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith('Key emailed to the customer again.'))
     })
 
     it('opens the installations of a licence on demand', async () => {

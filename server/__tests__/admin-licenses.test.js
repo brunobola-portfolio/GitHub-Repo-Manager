@@ -91,6 +91,30 @@ describe('admin licences API', () => {
         expect(second).toMatchObject({ subRef: 'sub_quiet', machines: 1, level: 'ok' });
     });
 
+    it('flags a key whose email never arrived, and sends it again on request', async () => {
+        await issue('m', 'sub_mail');
+        testDb.prepare("UPDATE issued_licenses SET email_delivered = 0 WHERE stripe_subscription_id = 'sub_mail'").run();
+        const list = await request(makeApp()).get('/api/v1/admin/licenses');
+        expect(list.body.data.licenses.find((l) => l.subRef === 'sub_mail').keyEmailed).toBe(false);
+
+        const res = await request(makeApp()).post('/api/v1/admin/licenses/sub_mail/resend');
+        expect(res.status).toBe(200);
+        expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: 'owner@acme.example', stream: 'licences' }));
+        expect(sendEmail.mock.calls[0][0].html).toContain('grm_lic_');
+        expect(auditLogSpy).toHaveBeenCalledWith(expect.anything(), 'license.resend', 'license_subscription', 'sub_mail', expect.objectContaining({ delivered: true }));
+        const after = await request(makeApp()).get('/api/v1/admin/licenses');
+        expect(after.body.data.licenses.find((l) => l.subRef === 'sub_mail').keyEmailed).toBe(true);
+    });
+
+    it('says why a key could not be sent again', async () => {
+        expect((await request(makeApp()).post('/api/v1/admin/licenses/sub_none/resend')).body.code).toBe('no_live_key');
+        await issue('f', 'sub_fail');
+        sendEmail.mockResolvedValueOnce({ ok: false, error: 'rejected' });
+        const res = await request(makeApp()).post('/api/v1/admin/licenses/sub_fail/resend');
+        expect(res.status).toBe(502);
+        expect(res.body.code).toBe('send_failed');
+    });
+
     it('lists the installations of one subscription, and rejects a malformed reference', async () => {
         const k = await issue('i', 'sub_inst');
         recordCheckin({ subRef: 'sub_inst', lid: k.lid, installId: uuid(1), machine: MACHINE_A, platform: 'linux-x64', name: 'prod', ip: '198.51.100.4' });
