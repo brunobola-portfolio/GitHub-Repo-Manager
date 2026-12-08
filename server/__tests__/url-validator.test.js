@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, afterEach } from 'vitest';
-import { assertSafeExternalUrl, isInternalUrl, assertSafeAIEndpoint } from '../lib/url-validator.js';
+import { assertSafeExternalUrl, isInternalUrl, assertSafeAIEndpoint, isPrivateAddress } from '../lib/url-validator.js';
 
 describe('assertSafeExternalUrl', () => {
     describe('accepts', () => {
@@ -190,5 +190,40 @@ describe('assertSafeAIEndpoint (BYOK endpoint SSRF guard)', () => {
         process.env.ALLOW_LOCAL_AI_ENDPOINTS = 'true';
         expect(() => assertSafeAIEndpoint('file:///etc/passwd', { provider: 'local' })).toThrow(/ssrf_guard/);
         expect(() => assertSafeAIEndpoint('http://user:pass@127.0.0.1/v1', { provider: 'local' })).toThrow(/ssrf_guard/);
+    });
+});
+
+describe('isPrivateAddress covers the ranges a resolved host can land in', () => {
+    it.each([
+        ['100.64.0.1', 'carrier-grade NAT'],
+        ['100.127.255.254', 'carrier-grade NAT, top'],
+        ['198.18.0.1', 'benchmark'],
+        ['198.19.255.254', 'benchmark, top'],
+        ['168.63.129.16', 'Azure WireServer'],
+        ['192.0.0.8', 'IETF protocol assignments'],
+        ['203.0.113.9', 'documentation'],
+        ['224.0.0.1', 'multicast'],
+        ['255.255.255.255', 'broadcast'],
+        ['ff02::1', 'IPv6 multicast'],
+        ['2001:db8::1', 'IPv6 documentation'],
+        ['64:ff9b::a9fe:a9fe', 'NAT64 to the metadata address'],
+        ['64:ff9b::10.0.0.1', 'NAT64 dotted to RFC1918'],
+        ['2002:7f00:1::', '6to4 to loopback'],
+        ['::ffff:a9fe:a9fe', 'IPv4-mapped metadata address, hex'],
+        ['fe80::1%eth0', 'link-local with a zone id'],
+    ])('blocks %s (%s)', (address) => {
+        expect(isPrivateAddress(address)).toBe(true);
+    });
+
+    it.each([
+        ['100.63.255.255'], ['100.128.0.1'], ['198.17.255.255'], ['198.20.0.1'],
+        ['8.8.8.8'], ['2606:4700:4700::1111'], ['64:ff9b::808:808'], ['2002:808:808::'],
+    ])('lets the public address %s through', (address) => {
+        expect(isPrivateAddress(address)).toBe(false);
+    });
+
+    it('refuses a URL literal in a new range with the range name', () => {
+        expect(() => assertSafeExternalUrl('https://100.64.0.1/')).toThrow(/carrier-grade nat/);
+        expect(() => assertSafeExternalUrl('https://[64:ff9b::a9fe:a9fe]/')).toThrow(/link-local/);
     });
 });
