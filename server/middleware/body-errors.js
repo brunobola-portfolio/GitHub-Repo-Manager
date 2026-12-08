@@ -1,5 +1,5 @@
 import logger from '../lib/logger.js';
-import { ERROR_CODE } from '../lib/response-shapes.js';
+import { ERROR_CODE, sendError } from '../lib/response-shapes.js';
 
 /**
  * A body the client sent wrong (malformed JSON, too large, bad charset) is the
@@ -22,5 +22,5 @@ export function bodyErrorHandler(err, req, res, next) {
     if (!message || res.headersSent) return next(err);
     logger.warn({ type: err.type, path: req.path, method: req.method, requestId: req.id }, 'Rejected request body');
     const status = err.status >= 400 && err.status < 500 ? err.status : 400;
-    res.status(status).json({ error: message, code: ERROR_CODE.VALIDATION, requestId: req.id });
+    sendError(res, status, message, { code: ERROR_CODE.VALIDATION, extra: { requestId: req.id } });
 }
