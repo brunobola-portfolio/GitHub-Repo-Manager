@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.28.9] - 2026-12-09
+
 ### Fixed
 
 - The terms no longer say paid plans unlock no features: Enterprise adds the audit log with export and two administration consoles. Pro still adds none.
@@ -4668,7 +4670,8 @@ A hardening sprint focused on closing P0–P4 audit findings: security depth (CS
 
 ---
 
-[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.8...HEAD
+[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.9...HEAD
+[4.28.9]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.8...v4.28.9
 [4.28.8]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.7...v4.28.8
 [4.28.7]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.6...v4.28.7
 [4.28.6]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.5...v4.28.6
