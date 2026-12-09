@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The terms no longer say paid plans unlock no features: Enterprise adds the audit log with export and two administration consoles. Pro still adds none.
+- The terms say the checkout does not calculate VAT for Madeira or the Azores, and ask buyers there to write first.
+- The terms include the optional model withdrawal form.
+- The pricing page links to the terms under the plans, and the licence email links to the install's own terms.
+- The privacy policy lists what Stripe receives at checkout (name, billing address, VAT number) and keeps invoices for the 10 years tax law requires.
+- The security guide describes key rotation with `CREDENTIAL_ENCRYPTION_KEY_PREVIOUS` instead of telling operators to re-enter every credential.
+
 ## [4.28.8] - 2026-12-08
 
 ### Security

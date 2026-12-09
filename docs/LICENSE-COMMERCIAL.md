@@ -35,7 +35,9 @@ described legal permissions in the first place — they described headroom.
 
 ## 3. License Tiers
 
-A paid tier does **not** unlock product features. Nearly the entire product —
+Pro does **not** unlock product features. Enterprise adds three
+administration features: the audit log with export, the AI key-health
+console and the dead-letter queue console. The rest of the product —
 including the full AI surface, bulk operations, mirror sync, AI Deep Review,
 Prompt Studio, PR Chat, PR slash commands, semantic search, DORA metrics and
 unlimited-seat teams — ships on the free build with generous monthly

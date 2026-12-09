@@ -14,7 +14,7 @@ describe('TermsPage — what a buyer must be told before paying', () => {
     it('names the counterparty and a working contact', () => {
         render(<TermsPage />)
         expect(screen.getByRole('heading', { level: 1, name: /terms of service/i })).toBeInTheDocument()
-        expect(screen.getByText(/BolaLabs, Portugal, Europe/)).toBeInTheDocument()
+        expect(screen.getAllByText(/BolaLabs, Portugal, Europe/).length).toBeGreaterThan(0)
         expect(screen.getAllByRole('link', { name: /suporte@bolalabs\.pt/i })[0])
             .toHaveAttribute('href', 'mailto:suporte@bolalabs.pt')
     })
@@ -49,6 +49,26 @@ describe('TermsPage — what a buyer must be told before paying', () => {
         render(<TermsPage />)
         expect(screen.getByText(/excluding\s+VAT/i)).toBeInTheDocument()
         expect(screen.getByText(/reverse-charge/i)).toBeInTheDocument()
+    })
+
+    it('offers the optional model withdrawal form, addressed to a working contact', () => {
+        render(<TermsPage />)
+        expect(screen.getByText(/withdraw from my\/our \(\*\) contract/i)).toBeInTheDocument()
+        expect(screen.getByText(/To: BolaLabs, Portugal, Europe/)).toBeInTheDocument()
+        expect(screen.getByText(/Using it is\s+optional/i)).toBeInTheDocument()
+    })
+
+    it('does not imply a VAT rate the checkout cannot calculate for Madeira or the Azores', () => {
+        // Stripe Tax excludes both regions, so a buyer there is charged no VAT
+        // unless the operator adds manual rules. The page must not promise a rate.
+        render(<TermsPage />)
+        expect(screen.getByText(/does not calculate the\s+regional rates of Madeira or the Azores/i)).toBeInTheDocument()
+    })
+
+    it('does not say paid plans unlock no features while Enterprise gates the audit log', () => {
+        render(<TermsPage />)
+        expect(screen.getByText(/Pro never buys a\s+product feature/i)).toBeInTheDocument()
+        expect(screen.getByText(/audit log with export/i)).toBeInTheDocument()
     })
 
     it('carries no uptime promise it cannot keep, and points at the status page', () => {

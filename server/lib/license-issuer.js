@@ -5,6 +5,7 @@ import { decodeJwt } from 'jose'
 import { generateLicenseKey, addCalendarMonths, revokeLicense, LICENSE_PREFIX } from './license.js'
 import { isEmailDeliveryConfigured, sendEmail } from './email.js'
 import { renderEmail } from './email-layout.js'
+import { config } from '../config.js'
 import { activeInstallSeqs, blockInstall, markKeptForRotation } from './license-installs.js'
 import db from '../db.js'
 import logger from './logger.js'
@@ -115,6 +116,9 @@ export function buildLicenseEmail({ tier, licenseKey, expiresAt, billingPeriod, 
             { p: [{ strong: 'Using the hosted app?' }, ` No. Your ${tierLabel} plan is already active on your account; there is nothing to paste.`] },
             { p: [{ strong: 'Running your own install?' }, ' An administrator of that install opens ', { strong: 'Settings → License & Plan → Activate' }, ' and pastes the key. It applies to every account on the install.'] },
             { p: describeLicenseValidity({ billingPeriod }) },
+            // The install's own /terms, never a fixed upstream URL: a self-hosted
+            // operator's customers must not be sent to the vendor's pages.
+            { p: ['Price, renewal, cancelling and your 14-day right of withdrawal are set out in the terms: ', { link: { url: `${config.frontendUrl}/terms`, label: 'Terms of service' } }, '.'] },
             { note: 'Keep this key safe and treat it like a password. Cancelling your subscription does not switch it off: it keeps working to the end of the period you paid for. A refunded payment revokes it.' },
         ],
         why: `You are getting this because you subscribed to GitHub Repo Manager ${tierLabel}.`,
