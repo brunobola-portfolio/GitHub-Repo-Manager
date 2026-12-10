@@ -403,6 +403,18 @@ describe('daily pass Sentry cron check-in', () => {
         expect(reportException).toHaveBeenCalledWith(boom, expect.objectContaining({ tags: expect.objectContaining({ step: 'db-backup' }) }));
         expect(reportCheckIn.mock.calls.at(-1)[1]).toBe('error');
     });
+
+    it('reports a failed Azure DevOps token purge and marks the check-in as error', async () => {
+        testDb.exec('DELETE FROM user_azure_credentials');
+        testDb.prepare(`INSERT INTO user_azure_credentials (user_id, label, host, pat_encrypted, created_at, last_used_at)
+            VALUES (1, 'idle', 'dev.azure.com', 'enc', datetime('now', '-900 days'), NULL)`).run();
+        const boom = new Error('audit down');
+        auditLogDirect.mockImplementationOnce(() => { throw boom; });
+        await runDailyMaintenanceOnce();
+        expect(reportException).toHaveBeenCalledWith(boom, expect.objectContaining({ tags: expect.objectContaining({ step: 'azure-credential-purge' }) }));
+        expect(reportCheckIn.mock.calls.at(-1)[1]).toBe('error');
+        expect(testDb.prepare('SELECT COUNT(*) AS n FROM user_azure_credentials').get().n).toBe(1);
+    });
 });
 
 describe('idle Azure DevOps token purge in the daily pass', () => {
