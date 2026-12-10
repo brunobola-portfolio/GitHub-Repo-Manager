@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A Stripe event is no longer lost when the server restarts or crashes while handling it. The dedupe row now counts as done only once the event completes; a retry that finds an unfinished claim older than 5 minutes processes the event again, and one that finds a newer claim gets 409 so Stripe tries later.
 - The terms of service no longer say Stripe issues the invoice. In Portugal the Stripe receipt is not a valid invoice; BolaLabs sends one by e-mail for each payment.
 
 ## [4.28.9] - 2026-12-09

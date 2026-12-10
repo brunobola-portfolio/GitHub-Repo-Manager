@@ -786,6 +786,19 @@ export const MIGRATIONS = [
             db.exec('UPDATE users SET email = NULL, last_login = NULL WHERE signed_in_at IS NULL');
         },
     },
+    {
+        version: 42,
+        name: 'webhook_events: completed_at, so a crash mid-event is retried',
+        up(db) {
+            // The dedupe row was written before an event was processed. A
+            // process that died in between (a deploy restart, a crash) left a
+            // row that made every Stripe retry look like a duplicate, so the
+            // event was never handled. completed_at marks the event as done;
+            // a row without it is a claim that expires (stripe-webhooks.js).
+            addColumnIfMissing(db, 'webhook_events', 'completed_at', 'INTEGER');
+            db.exec('UPDATE webhook_events SET completed_at = processed_at WHERE completed_at IS NULL');
+        },
+    },
 ];
 
 // The highest version this build of the app knows how to apply. Used to
