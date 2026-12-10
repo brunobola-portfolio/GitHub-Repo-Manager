@@ -37,6 +37,16 @@ describe('scrubEvent', () => {
         expect(event.request.headers['User-Agent']).toBe('ua');
         expect(event.breadcrumbs[0].data.url).toBe('/x?access_token=[Filtered]');
     });
+
+    it('redacts e-mail addresses quoted in exception and event messages', () => {
+        const event = scrubEvent({
+            message: 'send to ana.silva+pro@example.pt failed',
+            exception: { values: [{ type: 'Error', value: 'Resend 422: invalid recipient bob@mail.example.com' }] },
+        });
+        expect(event.message).toBe('send to [email] failed');
+        expect(event.exception.values[0].value).toBe('Resend 422: invalid recipient [email]');
+        expect(JSON.stringify(event)).not.toMatch(/@/);
+    });
 });
 
 describe('browser DSN and tunnel', () => {

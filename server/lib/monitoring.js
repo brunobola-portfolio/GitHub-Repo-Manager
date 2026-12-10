@@ -32,6 +32,14 @@ function pseudonymousUserId(userId) {
     return createHash('sha256').update(`${salt}:${userId}`).digest('hex').slice(0, 16);
 }
 
+// Error messages from mail providers, Stripe and SQLite can quote the address
+// they failed on. Sentry is a third party, so addresses never leave in text.
+const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+
+function scrubText(text) {
+    return typeof text === 'string' ? text.replace(EMAIL_RE, '[email]') : text;
+}
+
 function scrubUrl(url) {
     return typeof url === 'string' ? url.replace(SENSITIVE_QUERY, '$1[Filtered]') : url;
 }
@@ -54,6 +62,10 @@ export function scrubEvent(event) {
         if (typeof event.request.query_string === 'string') {
             event.request.query_string = scrubUrl(`?${event.request.query_string}`).slice(1);
         }
+    }
+    if (typeof event?.message === 'string') event.message = scrubText(event.message);
+    for (const ex of event?.exception?.values || []) {
+        if (typeof ex?.value === 'string') ex.value = scrubText(ex.value);
     }
     if (Array.isArray(event?.breadcrumbs)) {
         for (const b of event.breadcrumbs) {
