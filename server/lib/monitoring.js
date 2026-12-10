@@ -32,6 +32,49 @@ function pseudonymousUserId(userId) {
     return createHash('sha256').update(`${salt}:${userId}`).digest('hex').slice(0, 16);
 }
 
+// Error messages from mail providers, Stripe and SQLite can quote the address
+// they failed on, and a report's extra/tags/breadcrumbs can carry one too.
+// Sentry is a third party, so every string in an event is scrubbed. The
+// pattern is deliberately loose (any non-space run around an "@"): a false
+// positive costs a word in a report, a miss leaks an address. Path separators
+// end a match, so "pkg@1.2.3/alice@x.com" is judged as two segments and the
+// exempt version cannot carry the address after it.
+const EMAIL_RE = /[^\s<>()[\]{},;:"'`@/\\]+@[^\s<>()[\]{},;:"'`@/\\]+/gu;
+// The one "@" that is not an address: a package or release version
+// ("github-repo-manager@4.28.10", ".pnpm/stripe@17.0.0/lib/x.js"). The whole
+// match must end at the version, with exactly three numeric parts, so an IPv4
+// host ("user@10.0.0.5") is still redacted. Checked per match, never per
+// field, so no field is exempt. A match followed straight by another "@" is
+// never a version: "pkg@1.2.3+bob@x.com" would otherwise keep "pkg@1.2.3+bob"
+// and leave "x.com" to a scan that can no longer see its local part.
+const VERSION_AFTER_AT = /^[^@]*@v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.]+)?$/;
+const SCRUB_MAX_DEPTH = 12;
+
+function scrubText(text) {
+    return typeof text === 'string'
+        ? text.replace(EMAIL_RE, (m, offset, whole) => (
+            VERSION_AFTER_AT.test(m) && whole[offset + m.length] !== '@' ? m : '[email]'
+        ))
+        : text;
+}
+
+function scrubDeep(value, depth = 0) {
+    if (typeof value === 'string') return scrubText(value);
+    if (!value || typeof value !== 'object' || depth > SCRUB_MAX_DEPTH) return value;
+    if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) value[i] = scrubDeep(value[i], depth + 1);
+        return value;
+    }
+    for (const key of Object.keys(value)) {
+        const next = scrubDeep(value[key], depth + 1);
+        // An address can be a key too (a map keyed by recipient).
+        const safeKey = scrubText(key);
+        if (safeKey !== key) delete value[key];
+        value[safeKey] = next;
+    }
+    return value;
+}
+
 function scrubUrl(url) {
     return typeof url === 'string' ? url.replace(SENSITIVE_QUERY, '$1[Filtered]') : url;
 }
@@ -60,6 +103,7 @@ export function scrubEvent(event) {
             if (b?.data?.url) b.data.url = scrubUrl(b.data.url);
         }
     }
+    scrubDeep(event);
     return event;
 }
 
@@ -165,6 +209,29 @@ export function reportException(error, context = {}) {
         tags: { ...tags, ...(context.tags || {}) },
         extra: context.extra || (context.tags ? undefined : context),
     });
+}
+
+/**
+ * Sentry cron check-in. The first check-in upserts the monitor from
+ * `schedule`, so a deployment with a DSN gets the monitor without anyone
+ * creating it by hand, and Sentry alerts when a run is missed or fails.
+ *
+ * @param {string} slug
+ * @param {'in_progress'|'ok'|'error'} status
+ * @param {{ checkInId?: string, schedule?: object }} [opts]
+ * @returns {string|undefined} check-in id, to close an in_progress check-in
+ */
+export function reportCheckIn(slug, status, { checkInId, schedule } = {}) {
+    if (!Sentry?.captureCheckIn) return undefined;
+    try {
+        return Sentry.captureCheckIn(
+            { monitorSlug: slug, status, ...(checkInId ? { checkInId } : {}) },
+            schedule,
+        );
+    } catch (err) {
+        logger.debug({ err, slug }, 'Sentry check-in failed');
+        return undefined;
+    }
 }
 
 /**

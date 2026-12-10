@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Failures that used to reach only the server log now reach Sentry: a failed database backup or retention pass, an e-mail the retry queue gives up on, and a Stripe webhook that fails (licence issuance, subscription write, ledger, processing). Reports carry no e-mail address or subject.
+- With Sentry configured, the daily maintenance pass checks in to a cron monitor (`daily-maintenance`) that Sentry creates on the first run, so a missed or failed day raises an alert.
+
+### Changed
+
+- Saved Azure DevOps tokens are now erased automatically after 365 days without use, the same window as AI provider keys. Azure DevOps tokens expire within a year anyway; each deletion is written to the audit log, and the privacy policy says so.
+
 ### Fixed
 
+- A Stripe event is no longer lost when the server restarts or crashes while handling it. The dedupe row now counts as done only once the event completes; a retry that finds an unfinished claim older than 5 minutes processes the event again, and one that finds a newer claim gets 409 so Stripe tries later.
 - The terms of service no longer say Stripe issues the invoice. In Portugal the Stripe receipt is not a valid invoice; BolaLabs sends one by e-mail for each payment.
 
 ## [4.28.9] - 2026-12-09

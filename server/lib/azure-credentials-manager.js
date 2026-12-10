@@ -196,6 +196,40 @@ export function decryptForUse(userId, id) {
   return pat;
 }
 
+/**
+ * Delete saved PATs that have gone unused for `days` days (never-used rows
+ * count from created_at). Azure DevOps caps a PAT's lifetime at one year, so
+ * a row this idle holds a token that has almost certainly expired; keeping
+ * the ciphertext only widens what a database leak exposes. Each deletion is
+ * written to the audit log so the user can see why a saved token is gone.
+ *
+ * @param {object} [opts]
+ * @param {object} [opts.database] - db handle (defaults to the app db)
+ * @param {number} [opts.days]     - idle days before deletion; <= 0 disables
+ * @param {(entry: object) => void} [opts.audit] - audit writer
+ * @returns {number} rows deleted
+ */
+export function purgeUnused({ database = db, days = 365, audit } = {}) {
+  if (!Number.isFinite(days) || days <= 0) return 0;
+  const rows = database.prepare(`
+    SELECT id, user_id, host, org, created_at, last_used_at
+    FROM user_azure_credentials
+    WHERE COALESCE(last_used_at, created_at) < datetime('now', ?)
+  `).all(`-${days} days`);
+  const del = database.prepare('DELETE FROM user_azure_credentials WHERE id = ?');
+  for (const row of rows) {
+    del.run(row.id);
+    audit?.({
+      actor_user_id: row.user_id,
+      action: 'user_azure_credentials.purged',
+      entity_type: 'user_azure_credentials',
+      entity_id: String(row.id),
+      metadata: { reason: 'data_retention', host: row.host, org: row.org, lastUsedAt: row.last_used_at || row.created_at },
+    });
+  }
+  return rows.length;
+}
+
 /** Look up a single credential's public shape. */
 export function getPublic(userId, id) {
   const row = db.prepare('SELECT * FROM user_azure_credentials WHERE id = ? AND user_id = ?').get(id, userId);

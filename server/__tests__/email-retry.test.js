@@ -54,6 +54,9 @@ vi.mock('../db.js', () => {
     }
 })
 
+const reportException = vi.fn()
+vi.mock('../lib/monitoring.js', () => ({ reportException }))
+
 vi.mock('../lib/logger.js', () => ({
     default: {
         info: vi.fn(),
@@ -408,6 +411,15 @@ describe('email retry + dead-letter', () => {
         expect(mockFetch).toHaveBeenCalledTimes(1)
         expect(summary.givenUp).toBe(1)
         expect(summary.resolved).toBe(0)
+
+        // The give-up reaches Sentry, without the recipient or subject.
+        expect(reportException).toHaveBeenCalledWith(
+            expect.objectContaining({ message: 'Email delivery gave up after 10 attempts' }),
+            expect.objectContaining({ tags: expect.objectContaining({ component: 'email-retry' }) }),
+        )
+        const sent = JSON.stringify(reportException.mock.calls)
+        expect(sent).not.toContain('almost@example.com')
+        expect(sent).not.toContain('Almost Dead')
 
         const deadRow = memDb.prepare(`SELECT * FROM email_dead_letter WHERE to_address = ?`).get('dead@example.com')
         expect(deadRow.attempts).toBe(10)
