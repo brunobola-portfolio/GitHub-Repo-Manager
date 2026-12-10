@@ -25,6 +25,9 @@
     only needs the binding. The bolalabs.pt site redirects at site level, the
     way deploy/iis/setup-server.ps1 in the site repository sets it up.
 
+    If http still does not redirect at the end, the binding added in step 2
+    is removed again, so the host never serves plain HTTP.
+
     Idempotent: a binding that exists is left alone, and a second run only
     reports.
 
@@ -63,6 +66,14 @@ function Find-HttpsSite([string]$HostName) {
     return $null
 }
 
+function Undo-Binding([string]$SiteName, [string]$HostName) {
+    # A port-80 binding that does not redirect would serve the site over plain
+    # HTTP, which is worse than the 404 it replaced. Take back only the binding
+    # this run added.
+    Remove-WebBinding -Name $SiteName -Protocol http -Port 80 -HostHeader $HostName
+    Write-Warning "${HostName}: removed the http:80 binding again; http keeps answering 404 until the redirect is fixed."
+}
+
 function Test-Redirects([string]$HostName) {
     # Ask this machine directly with the public Host header, so the result does
     # not depend on DNS or on a firewall in front of the server.
@@ -95,6 +106,7 @@ foreach ($hostName in $HostNames) {
         continue
     }
 
+    $added = $false
     $http = @(Get-WebBinding -Name $siteName -Protocol http -ErrorAction SilentlyContinue) |
         Where-Object { $_.bindingInformation -like "*:80:$hostName" }
     if ($http) {
@@ -103,6 +115,7 @@ foreach ($hostName in $HostNames) {
         Write-Host "${hostName}: would add http:80 to site '$siteName'."
         continue
     } else {
+        $added = $true
         New-WebBinding -Name $siteName -Protocol http -Port 80 -HostHeader $hostName
         Write-Host "${hostName}: added http:80 to site '$siteName'."
         $changed++
@@ -125,6 +138,7 @@ foreach ($hostName in $HostNames) {
     $uncovered = @($httpHosts | Where-Object { $httpsHosts -notcontains $_ })
     if ($uncovered.Count -gt 0) {
         Write-Warning "${hostName}: '$siteName' also serves $($uncovered -join ', ') without HTTPS; not forcing a site-wide redirect. Add a URL Rewrite rule instead."
+        if ($added) { Undo-Binding $siteName $hostName; $changed-- }
         continue
     }
     & $appcmd set config -section:system.applicationHost/sites "/[name='$siteName'].hsts.redirectHttpToHttps:True" /commit:apphost | Out-Null
@@ -134,6 +148,7 @@ foreach ($hostName in $HostNames) {
         Write-Host "${hostName}: turned on the site-level redirect; http now redirects ($($again.Detail))."
     } else {
         Write-Warning "${hostName}: still not redirecting ($($again.Detail)). Check the site in IIS Manager."
+        if ($added) { Undo-Binding $siteName $hostName; $changed-- }
     }
 }
 

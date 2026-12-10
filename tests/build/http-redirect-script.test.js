@@ -15,7 +15,18 @@ describe('enable-http-redirect.ps1', () => {
 
     it('adds only an http binding on port 80', () => {
         expect(script).toMatch(/New-WebBinding -Name \$siteName -Protocol http -Port 80 -HostHeader \$hostName/)
-        expect(script).not.toMatch(/Remove-WebBinding|Remove-Website|Stop-Website/)
+        expect(script).not.toMatch(/Remove-Website|Stop-Website/)
+        const removals = script.match(/Remove-WebBinding[^\r\n]*/g) ?? []
+        expect(removals).toEqual(['Remove-WebBinding -Name $SiteName -Protocol http -Port 80 -HostHeader $HostName'])
+    })
+
+    it('takes back the binding it added when http still does not redirect', () => {
+        const undos = script.match(/if \(\$added\) \{ Undo-Binding \$siteName \$hostName/g) ?? []
+        expect(undos).toHaveLength(2)
+        expect(script.indexOf('$uncovered.Count -gt 0')).toBeLessThan(script.indexOf('if ($added) { Undo-Binding'))
+        const lastWarn = script.indexOf('still not redirecting')
+        expect(script.indexOf('if ($added) { Undo-Binding', lastWarn)).toBeGreaterThan(lastWarn)
+        expect(script).toMatch(/\$added = \$true\s+New-WebBinding/)
     })
 
     it('forces the site-wide redirect only when every http host on the site has HTTPS', () => {
