@@ -19,6 +19,7 @@
 
 import db from '../db.js'
 import logger from './logger.js'
+import { reportException } from './monitoring.js'
 import { attemptSendOnce, toSqliteDatetime } from './email.js'
 import { LICENSE_EMAIL_KIND, licenseEmailDeadLetterHandler } from './license-issuer.js'
 
@@ -122,6 +123,10 @@ export async function runEmailRetryOnce() {
                 }
                 givenUp++
                 logger.error({ id: row.id, kind: context?.kind ?? null }, '[email-retry] row has no body and cannot be rebuilt — closed')
+                reportException(new Error('Queued email has no body and cannot be rebuilt'), {
+                    tags: { component: 'email-retry', kind: context?.kind ?? 'unknown' },
+                    extra: { deadLetterId: row.id },
+                })
                 continue
             }
             message = { subject: rebuilt.subject ?? row.subject, html: rebuilt.html, text: rebuilt.text }
@@ -182,6 +187,12 @@ export async function runEmailRetryOnce() {
                 { id: row.id, to: row.to_address, subject: row.subject, attempts: newAttempts },
                 'email giving up after 10 attempts'
             )
+            // No address or subject: Sentry is a third party, and the row id
+            // is enough to find the message in email_dead_letter.
+            reportException(new Error('Email delivery gave up after 10 attempts'), {
+                tags: { component: 'email-retry', kind: context?.kind ?? 'unknown' },
+                extra: { deadLetterId: row.id, attempts: newAttempts },
+            })
             continue
         }
 
