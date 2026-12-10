@@ -88,8 +88,13 @@ describe('scrubEvent', () => {
             module: 'ops@localhost',
         }] } }] } });
         const frame = event.exception.values[0].stacktrace.frames[0];
-        expect(frame.filename).toBe('[email]');
+        expect(frame.filename).toBe('/home/[email]/app/x.js');
         expect(frame.module).toBe('[email]');
+    });
+
+    it('never lets a version exempt an address in the same path', () => {
+        const event = scrubEvent({ message: '.pnpm/pkg@1.2.3/alice@example.pt and C:\\pkg@1.2.3\\bob@example.pt' });
+        expect(event.message).toBe('.pnpm/pkg@1.2.3/[email] and C:\\pkg@1.2.3\\[email]');
     });
 });
 

@@ -36,13 +36,16 @@ function pseudonymousUserId(userId) {
 // they failed on, and a report's extra/tags/breadcrumbs can carry one too.
 // Sentry is a third party, so every string in an event is scrubbed. The
 // pattern is deliberately loose (any non-space run around an "@"): a false
-// positive costs a word in a report, a miss leaks an address.
-const EMAIL_RE = /[^\s<>()[\]{},;:"'`@]+@[^\s<>()[\]{},;:"'`@]+/gu;
+// positive costs a word in a report, a miss leaks an address. Path separators
+// end a match, so "pkg@1.2.3/alice@x.com" is judged as two segments and the
+// exempt version cannot carry the address after it.
+const EMAIL_RE = /[^\s<>()[\]{},;:"'`@/\\]+@[^\s<>()[\]{},;:"'`@/\\]+/gu;
 // The one "@" that is not an address: a package or release version
-// ("github-repo-manager@4.28.10", ".pnpm/stripe@17.0.0/lib/x.js"). Exactly
-// three numeric parts, so an IPv4 host ("user@10.0.0.5") is still redacted.
-// Checked per match, never per field, so no field is exempt.
-const VERSION_AFTER_AT = /@v?\d+\.\d+\.\d+(?!\.\d)(?:[-+][\w.]+)?(?:[/\\]|$)/;
+// ("github-repo-manager@4.28.10", ".pnpm/stripe@17.0.0/lib/x.js"). The whole
+// match must end at the version, with exactly three numeric parts, so an IPv4
+// host ("user@10.0.0.5") is still redacted. Checked per match, never per
+// field, so no field is exempt.
+const VERSION_AFTER_AT = /@v?\d+\.\d+\.\d+(?:[-+][\w.]+)?$/;
 const SCRUB_MAX_DEPTH = 12;
 
 function scrubText(text) {
