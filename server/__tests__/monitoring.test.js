@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { scrubEvent, browserDsn, sentryTunnelHandler, reportException } from '../lib/monitoring.js';
+import { scrubEvent, browserDsn, sentryTunnelHandler, reportException, reportCheckIn } from '../lib/monitoring.js';
 import { renderShell } from '../lib/spa-shell.js';
 
 const DSN = 'https://abc123@o42.ingest.de.sentry.io/4507';
@@ -100,5 +100,11 @@ describe('reportException', () => {
         expect(() => reportException(null)).not.toThrow();
         expect(() => reportException(Object.assign(new Error('x'), { status: 404 }))).not.toThrow();
         expect(() => reportException(new Error('boom'), { extra: { a: 1 } })).not.toThrow();
+    });
+});
+
+describe('reportCheckIn', () => {
+    it('is a no-op without Sentry', () => {
+        expect(reportCheckIn('daily-maintenance', 'ok')).toBeUndefined();
     });
 });

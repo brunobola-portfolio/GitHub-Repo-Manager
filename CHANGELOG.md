@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Failures that used to reach only the server log now reach Sentry: a failed database backup or retention pass, an e-mail the retry queue gives up on, and a Stripe webhook that fails (licence issuance, subscription write, ledger, processing). Reports carry no e-mail address or subject.
+- With Sentry configured, the daily maintenance pass checks in to a cron monitor (`daily-maintenance`) that Sentry creates on the first run, so a missed or failed day raises an alert.
+
 ## [4.28.9] - 2026-12-09
 
 ### Fixed

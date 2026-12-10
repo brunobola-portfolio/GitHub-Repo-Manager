@@ -168,6 +168,29 @@ export function reportException(error, context = {}) {
 }
 
 /**
+ * Sentry cron check-in. The first check-in upserts the monitor from
+ * `schedule`, so a deployment with a DSN gets the monitor without anyone
+ * creating it by hand, and Sentry alerts when a run is missed or fails.
+ *
+ * @param {string} slug
+ * @param {'in_progress'|'ok'|'error'} status
+ * @param {{ checkInId?: string, schedule?: object }} [opts]
+ * @returns {string|undefined} check-in id, to close an in_progress check-in
+ */
+export function reportCheckIn(slug, status, { checkInId, schedule } = {}) {
+    if (!Sentry?.captureCheckIn) return undefined;
+    try {
+        return Sentry.captureCheckIn(
+            { monitorSlug: slug, status, ...(checkInId ? { checkInId } : {}) },
+            schedule,
+        );
+    } catch (err) {
+        logger.debug({ err, slug }, 'Sentry check-in failed');
+        return undefined;
+    }
+}
+
+/**
  * Record a non-error operational event. Used for things like AI key health
  * probe outcomes — we want a breadcrumb trail to debug 'why is the bell
  * showing my key as invalid' without raising it as a Sentry exception.
