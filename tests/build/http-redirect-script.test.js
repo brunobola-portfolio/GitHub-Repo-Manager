@@ -17,16 +17,26 @@ describe('enable-http-redirect.ps1', () => {
         expect(script).toMatch(/New-WebBinding -Name \$siteName -Protocol http -Port 80 -HostHeader \$hostName/)
         expect(script).not.toMatch(/Remove-Website|Stop-Website/)
         const removals = script.match(/Remove-WebBinding[^\r\n]*/g) ?? []
-        expect(removals).toEqual(['Remove-WebBinding -Name $SiteName -Protocol http -Port 80 -HostHeader $HostName'])
+        expect(removals).toEqual(['Remove-WebBinding -Name $SiteName -Protocol http -Port 80 -HostHeader $HostName -ErrorAction Stop'])
     })
 
-    it('takes back the binding it added when http still does not redirect', () => {
-        const undos = script.match(/if \(\$added\) \{ Undo-Binding \$siteName \$hostName/g) ?? []
-        expect(undos).toHaveLength(2)
-        expect(script.indexOf('$uncovered.Count -gt 0')).toBeLessThan(script.indexOf('if ($added) { Undo-Binding'))
-        const lastWarn = script.indexOf('still not redirecting')
-        expect(script.indexOf('if ($added) { Undo-Binding', lastWarn)).toBeGreaterThan(lastWarn)
+    it('takes back the binding it added on every path that did not prove a redirect', () => {
         expect(script).toMatch(/\$added = \$true\s+New-WebBinding/)
+        // The undo lives in a finally, so continue, a failed check and an
+        // exception all reach it; only a redirect seen on the wire skips it.
+        expect(script).toMatch(/\} finally \{[\s\S]*?if \(\$added -and -not \$verified\) \{\s+if \(Undo-Binding \$siteName \$hostName\)/)
+        const proofs = script.match(/\$verified = \$true/g) ?? []
+        expect(proofs).toHaveLength(2)
+        expect(script).toMatch(/if \(\$check\.Ok\) \{\s+\$verified = \$true/)
+        expect(script).toMatch(/if \(\$again\.Ok\) \{\s+\$verified = \$true/)
+    })
+
+    it('reports the rollback done only after checking the binding is gone', () => {
+        const undo = script.slice(script.indexOf('function Undo-Binding'), script.indexOf('function Test-Redirects'))
+        const recheck = undo.indexOf('Get-WebBinding')
+        expect(recheck).toBeGreaterThan(undo.indexOf('Remove-WebBinding'))
+        expect(undo.indexOf('return $false')).toBeGreaterThan(recheck)
+        expect(undo.indexOf('removed the http:80 binding again')).toBeGreaterThan(undo.indexOf('return $false'))
     })
 
     it('forces the site-wide redirect only when every http host on the site has HTTPS', () => {

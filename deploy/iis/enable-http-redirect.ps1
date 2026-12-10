@@ -69,9 +69,20 @@ function Find-HttpsSite([string]$HostName) {
 function Undo-Binding([string]$SiteName, [string]$HostName) {
     # A port-80 binding that does not redirect would serve the site over plain
     # HTTP, which is worse than the 404 it replaced. Take back only the binding
-    # this run added.
-    Remove-WebBinding -Name $SiteName -Protocol http -Port 80 -HostHeader $HostName
+    # this run added, then look again: say it is gone only if it is.
+    try {
+        Remove-WebBinding -Name $SiteName -Protocol http -Port 80 -HostHeader $HostName -ErrorAction Stop
+    } catch {
+        Write-Warning "${HostName}: could not remove the http:80 binding: $($_.Exception.Message)"
+    }
+    $left = @(Get-WebBinding -Name $SiteName -Protocol http -ErrorAction SilentlyContinue) |
+        Where-Object { $_.bindingInformation -like "*:80:$HostName" }
+    if ($left) {
+        Write-Error "${HostName}: the http:80 binding is still on site '$SiteName' and http does not redirect. Remove it in IIS Manager now." -ErrorAction Continue
+        return $false
+    }
     Write-Warning "${HostName}: removed the http:80 binding again; http keeps answering 404 until the redirect is fixed."
+    return $true
 }
 
 function Test-Redirects([string]$HostName) {
@@ -107,48 +118,59 @@ foreach ($hostName in $HostNames) {
     }
 
     $added = $false
-    $http = @(Get-WebBinding -Name $siteName -Protocol http -ErrorAction SilentlyContinue) |
-        Where-Object { $_.bindingInformation -like "*:80:$hostName" }
-    if ($http) {
-        Write-Host "${hostName}: site '$siteName' already has http:80."
-    } elseif ($WhatIf) {
-        Write-Host "${hostName}: would add http:80 to site '$siteName'."
-        continue
-    } else {
-        $added = $true
-        New-WebBinding -Name $siteName -Protocol http -Port 80 -HostHeader $hostName
-        Write-Host "${hostName}: added http:80 to site '$siteName'."
+    $verified = $false
+    try {
+        $http = @(Get-WebBinding -Name $siteName -Protocol http -ErrorAction SilentlyContinue) |
+            Where-Object { $_.bindingInformation -like "*:80:$hostName" }
+        if ($http) {
+            Write-Host "${hostName}: site '$siteName' already has http:80."
+        } elseif ($WhatIf) {
+            Write-Host "${hostName}: would add http:80 to site '$siteName'."
+            continue
+        } else {
+            $added = $true
+            New-WebBinding -Name $siteName -Protocol http -Port 80 -HostHeader $hostName
+            Write-Host "${hostName}: added http:80 to site '$siteName'."
+            $changed++
+        }
+
+        $check = Test-Redirects $hostName
+        if ($check.Ok) {
+            $verified = $true
+            Write-Host "${hostName}: http redirects ($($check.Detail))."
+            continue
+        }
+
+        if ($WhatIf) {
+            Write-Host "${hostName}: does not redirect yet ($($check.Detail)); would turn on the site-level redirect for '$siteName'."
+            continue
+        }
+        # Site-level redirect applies to every host on the site, so only when each
+        # of its http hosts also has an https binding.
+        $httpHosts = @(Get-WebBinding -Name $siteName -Protocol http | ForEach-Object { ($_.bindingInformation -split ':')[2] })
+        $httpsHosts = @(Get-WebBinding -Name $siteName -Protocol https | ForEach-Object { ($_.bindingInformation -split ':')[2] })
+        $uncovered = @($httpHosts | Where-Object { $httpsHosts -notcontains $_ })
+        if ($uncovered.Count -gt 0) {
+            Write-Warning "${hostName}: '$siteName' also serves $($uncovered -join ', ') without HTTPS; not forcing a site-wide redirect. Add a URL Rewrite rule instead."
+            continue
+        }
+        & $appcmd set config -section:system.applicationHost/sites "/[name='$siteName'].hsts.redirectHttpToHttps:True" /commit:apphost | Out-Null
         $changed++
-    }
-
-    $check = Test-Redirects $hostName
-    if ($check.Ok) {
-        Write-Host "${hostName}: http redirects ($($check.Detail))."
-        continue
-    }
-
-    if ($WhatIf) {
-        Write-Host "${hostName}: does not redirect yet ($($check.Detail)); would turn on the site-level redirect for '$siteName'."
-        continue
-    }
-    # Site-level redirect applies to every host on the site, so only when each
-    # of its http hosts also has an https binding.
-    $httpHosts = @(Get-WebBinding -Name $siteName -Protocol http | ForEach-Object { ($_.bindingInformation -split ':')[2] })
-    $httpsHosts = @(Get-WebBinding -Name $siteName -Protocol https | ForEach-Object { ($_.bindingInformation -split ':')[2] })
-    $uncovered = @($httpHosts | Where-Object { $httpsHosts -notcontains $_ })
-    if ($uncovered.Count -gt 0) {
-        Write-Warning "${hostName}: '$siteName' also serves $($uncovered -join ', ') without HTTPS; not forcing a site-wide redirect. Add a URL Rewrite rule instead."
-        if ($added) { Undo-Binding $siteName $hostName; $changed-- }
-        continue
-    }
-    & $appcmd set config -section:system.applicationHost/sites "/[name='$siteName'].hsts.redirectHttpToHttps:True" /commit:apphost | Out-Null
-    $changed++
-    $again = Test-Redirects $hostName
-    if ($again.Ok) {
-        Write-Host "${hostName}: turned on the site-level redirect; http now redirects ($($again.Detail))."
-    } else {
-        Write-Warning "${hostName}: still not redirecting ($($again.Detail)). Check the site in IIS Manager."
-        if ($added) { Undo-Binding $siteName $hostName; $changed-- }
+        $again = Test-Redirects $hostName
+        if ($again.Ok) {
+            $verified = $true
+            Write-Host "${hostName}: turned on the site-level redirect; http now redirects ($($again.Detail))."
+        } else {
+            Write-Warning "${hostName}: still not redirecting ($($again.Detail)). Check the site in IIS Manager."
+        }
+    } catch {
+        Write-Warning "${hostName}: stopped on an error: $($_.Exception.Message)"
+    } finally {
+        # Runs on every exit from the block above, including continue and an
+        # error, so a binding this run added never outlives a failed check.
+        if ($added -and -not $verified) {
+            if (Undo-Binding $siteName $hostName) { $changed-- }
+        }
     }
 }
 
