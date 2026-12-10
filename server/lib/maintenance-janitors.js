@@ -151,6 +151,17 @@ export function purgeWebhookDedupe({ database = db, days = WEBHOOK_DEDUPE_RETENT
     return info.changes;
 }
 
+/**
+ * Retention window for saved Azure DevOps tokens. A blank or non-numeric
+ * DATA_RETENTION_DAYS falls back to 365 instead of switching deletion off;
+ * only an explicit zero or negative number disables it.
+ * @returns {number}
+ */
+export function azureRetentionDays(raw = process.env.DATA_RETENTION_DAYS) {
+    const n = Number.parseInt(String(raw ?? '').trim(), 10);
+    return Number.isFinite(n) ? n : 365;
+}
+
 let dailyTimer = null;
 let hourlyTimer = null;
 
@@ -180,7 +191,8 @@ export async function runDailyMaintenanceOnce() {
         try {
             // Same window as the AI-credential pass: one retention promise
             // for every saved credential, not two.
-            const days = parseInt(process.env.DATA_RETENTION_DAYS ?? '365', 10);
+            const days = azureRetentionDays();
+            if (days <= 0) logger.warn({ days }, '[maintenance] DATA_RETENTION_DAYS <= 0: idle Azure DevOps tokens are kept');
             summary.azureCredentialsPurged = purgeUnusedAzureCredentials({ days, audit: auditLogDirect });
         } catch (err) {
             logger.warn({ err }, '[maintenance] azure credential purge failed');

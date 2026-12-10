@@ -55,6 +55,7 @@ const {
     startMaintenanceJanitors,
     stopMaintenanceJanitors,
     runDailyMaintenanceOnce,
+    azureRetentionDays,
     runHourlyMaintenanceOnce,
     purgeOldEvents,
     purgeResolvedEmailDeadLetters,
@@ -393,5 +394,16 @@ describe('idle Azure DevOps token purge in the daily pass', () => {
         expect(summary.azureCredentialsPurged).toBe(1);
         expect(testDb.prepare('SELECT label FROM user_azure_credentials').all()).toEqual([{ label: 'in use' }]);
         expect(auditLogDirect).toHaveBeenCalledWith(expect.objectContaining({ action: 'user_azure_credentials.purged' }));
+    });
+});
+
+describe('azureRetentionDays', () => {
+    it('falls back to 365 for a blank or garbage value instead of disabling deletion', () => {
+        expect(azureRetentionDays(undefined)).toBe(365);
+        expect(azureRetentionDays('')).toBe(365);
+        expect(azureRetentionDays('  ')).toBe(365);
+        expect(azureRetentionDays('abc')).toBe(365);
+        expect(azureRetentionDays('90')).toBe(90);
+        expect(azureRetentionDays('0')).toBe(0);
     });
 });
