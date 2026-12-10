@@ -635,6 +635,7 @@ Restore steps: [Operations runbook → Backup & restore](../operations.md).
 | `better-sqlite3` fails to load | Prebuild missing for this platform, so it fell back to compiling | `npm run fix:native`. It is Node-API, so the Node major is *not* the cause |
 | `npm ci` warns `Unsupported engine` | Node outside `>=22.14 <25` | Install Node 24 LTS; `install-service.ps1` refuses to register the service on an unsupported major |
 | 404.13 on a large import | IIS request body limit | `maxAllowedContentLength` in the web.config |
+| `http://` answers 404 with `Server: Microsoft-HTTPAPI/2.0` | No site is bound to port 80 for that host, so the request never reaches the "GRM force HTTPS" rule | Run `deploy/iis/enable-http-redirect.ps1` as Administrator (`-WhatIf` first). It adds the port-80 binding to the site that serves the host over HTTPS and checks the redirect |
 
 ---
 
