@@ -2,6 +2,7 @@ import { getStripe, isStripeEnabled } from '../lib/stripe.js';
 import { config } from '../config.js';
 import db from '../db.js';
 import logger from '../lib/logger.js';
+import { sendError } from '../lib/response-shapes.js';
 import { issueLicenseForCheckout, resolveLicenseOrg, revokeSubscriptionLicenses } from '../lib/license-issuer.js';
 
 // A claim this old belongs to a process that died mid-event. Processing
@@ -253,7 +254,7 @@ export async function stripeWebhookHandler(req, res) {
         return res.json({ received: true, deduped: true });
     }
     if (ledgerResult.state === 'in-flight') {
-        return res.status(409).json({ error: 'Event is already being processed' });
+        return sendError(res, 409, 'Event is already being processed', { code: 'webhook_in_flight' });
     }
     if (ledgerResult.state === 'reclaimed') {
         logger.warn({ eventId: event.id, eventType: event.type }, 'stripe-webhook: earlier attempt never completed — processing again');
