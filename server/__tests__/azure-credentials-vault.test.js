@@ -288,6 +288,17 @@ describe('azure-credentials-manager — purgeUnused()', () => {
         expect(vault.purgeUnused({ database: testDb, days: Number.NaN })).toBe(0);
         expect(testDb.prepare('SELECT COUNT(*) AS n FROM user_azure_credentials').get().n).toBe(1);
     });
+
+    it('keeps every token when the pass fails part-way', () => {
+        const a = vault.create(USER_A, credPayload({ label: 'a' }));
+        const b = vault.create(USER_A, credPayload({ label: 'b' }));
+        age(a.id, { created: 900 });
+        age(b.id, { created: 900 });
+        const audit = vi.fn().mockImplementationOnce(() => {}).mockImplementationOnce(() => { throw new Error('audit down'); });
+        expect(() => vault.purgeUnused({ database: testDb, days: 365, audit })).toThrow('audit down');
+        const left = testDb.prepare('SELECT id FROM user_azure_credentials WHERE id IN (?, ?)').all(a.id, b.id);
+        expect(left).toHaveLength(2);
+    });
 });
 
 // ===========================================================================

@@ -217,17 +217,24 @@ export function purgeUnused({ database = db, days = 365, audit } = {}) {
     WHERE COALESCE(last_used_at, created_at) < datetime('now', ?)
   `).all(`-${days} days`);
   const del = database.prepare('DELETE FROM user_azure_credentials WHERE id = ?');
-  for (const row of rows) {
-    del.run(row.id);
-    audit?.({
-      actor_user_id: row.user_id,
-      action: 'user_azure_credentials.purged',
-      entity_type: 'user_azure_credentials',
-      entity_id: String(row.id),
-      metadata: { reason: 'data_retention', host: row.host, org: row.org, lastUsedAt: row.last_used_at || row.created_at },
-    });
-  }
-  return rows.length;
+  // One transaction: a failure part-way leaves every token in place for the
+  // next pass instead of deleting some without their audit rows.
+  return database.transaction(() => {
+    let removed = 0;
+    for (const row of rows) {
+      const { changes } = del.run(row.id);
+      if (changes === 0) continue;
+      removed += changes;
+      audit?.({
+        actor_user_id: row.user_id,
+        action: 'user_azure_credentials.purged',
+        entity_type: 'user_azure_credentials',
+        entity_id: String(row.id),
+        metadata: { reason: 'data_retention', host: row.host, org: row.org, lastUsedAt: row.last_used_at || row.created_at },
+      });
+    }
+    return removed;
+  })();
 }
 
 /** Look up a single credential's public shape. */

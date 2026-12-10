@@ -215,6 +215,8 @@ export async function runDailyMaintenanceOnce() {
             summary.azureCredentialsPurged = purgeUnusedAzureCredentials({ days, audit: auditLogDirect });
         } catch (err) {
             logger.warn({ err }, '[maintenance] azure credential purge failed');
+            reportException(err, { tags: { component: 'maintenance', step: 'azure-credential-purge' } });
+            critical = true;
         }
         try {
             const maxAgeDays = config.ghCacheMaxAgeDays;
