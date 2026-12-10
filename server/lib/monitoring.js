@@ -38,29 +38,28 @@ function pseudonymousUserId(userId) {
 // pattern is deliberately loose (any non-space run around an "@"): a false
 // positive costs a word in a report, a miss leaks an address.
 const EMAIL_RE = /[^\s<>()[\]{},;:"'`@]+@[^\s<>()[\]{},;:"'`@]+/gu;
-// Fields where an "@" is a version or a package path, never an address:
-// top-level release metadata ("github-repo-manager@4.28.10") and the code
-// location fields of a stack frame. Everything else, frame `vars` and
-// context lines included, is scrubbed.
-const SCRUB_SKIP_TOP = new Set(['release', 'dist', 'sdk', 'modules', 'debug_meta']);
-const SCRUB_SKIP_FRAME = new Set(['filename', 'abs_path', 'module', 'function', 'package', 'instruction_addr']);
+// The one "@" that is not an address: a package or release version
+// ("github-repo-manager@4.28.10", ".pnpm/stripe@17.0.0/lib/x.js"). Exactly
+// three numeric parts, so an IPv4 host ("user@10.0.0.5") is still redacted.
+// Checked per match, never per field, so no field is exempt.
+const VERSION_AFTER_AT = /@v?\d+\.\d+\.\d+(?!\.\d)(?:[-+][\w.]+)?(?:[/\\]|$)/;
 const SCRUB_MAX_DEPTH = 12;
 
 function scrubText(text) {
-    return typeof text === 'string' ? text.replace(EMAIL_RE, '[email]') : text;
+    return typeof text === 'string'
+        ? text.replace(EMAIL_RE, (m) => (VERSION_AFTER_AT.test(m) ? m : '[email]'))
+        : text;
 }
 
-function scrubDeep(value, depth = 0, inFrame = false) {
+function scrubDeep(value, depth = 0) {
     if (typeof value === 'string') return scrubText(value);
     if (!value || typeof value !== 'object' || depth > SCRUB_MAX_DEPTH) return value;
     if (Array.isArray(value)) {
-        for (let i = 0; i < value.length; i++) value[i] = scrubDeep(value[i], depth + 1, inFrame);
+        for (let i = 0; i < value.length; i++) value[i] = scrubDeep(value[i], depth + 1);
         return value;
     }
     for (const key of Object.keys(value)) {
-        if (depth === 0 && SCRUB_SKIP_TOP.has(key)) continue;
-        if (inFrame && SCRUB_SKIP_FRAME.has(key)) continue;
-        const next = scrubDeep(value[key], depth + 1, key === 'frames');
+        const next = scrubDeep(value[key], depth + 1);
         // An address can be a key too (a map keyed by recipient).
         const safeKey = scrubText(key);
         if (safeKey !== key) delete value[key];

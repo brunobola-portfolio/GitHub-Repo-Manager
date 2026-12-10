@@ -81,6 +81,16 @@ describe('scrubEvent', () => {
         expect(frame.context_line).toBe('send("[email]")');
         expect(event.extra.byRecipient).toEqual({ '[email]': 3 });
     });
+
+    it('scrubs an address hidden in a code-location field', () => {
+        const event = scrubEvent({ exception: { values: [{ stacktrace: { frames: [{
+            filename: '/home/ana@example.pt/app/x.js',
+            module: 'ops@localhost',
+        }] } }] } });
+        const frame = event.exception.values[0].stacktrace.frames[0];
+        expect(frame.filename).toBe('[email]');
+        expect(frame.module).toBe('[email]');
+    });
 });
 
 describe('browser DSN and tunnel', () => {
