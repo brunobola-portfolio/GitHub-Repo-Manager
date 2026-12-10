@@ -2,8 +2,13 @@ import { getStripe, isStripeEnabled } from '../lib/stripe.js';
 import { config } from '../config.js';
 import db from '../db.js';
 import logger from '../lib/logger.js';
+import { sendError } from '../lib/response-shapes.js';
 import { reportException } from '../lib/monitoring.js';
 import { issueLicenseForCheckout, resolveLicenseOrg, revokeSubscriptionLicenses } from '../lib/license-issuer.js';
+
+// A claim this old belongs to a process that died mid-event. Processing
+// one event (Stripe API reads, licence signing, one e-mail) takes seconds.
+export const WEBHOOK_CLAIM_LEASE_MS = 5 * 60 * 1000;
 
 const VALID_TIERS = new Set(['free', 'pro', 'enterprise']);
 
@@ -214,20 +219,28 @@ export async function stripeWebhookHandler(req, res) {
     // is: idempotency INSERT + DB writes (inside txn) → email (after commit).
     // If the async license issuance throws, we remove the idempotency row
     // explicitly so the next retry can proceed.
-    let deduped = false;
+    //
+    // The row is a claim until completed_at is set at the end of a successful
+    // pass. A process that dies mid-event (a deploy restart, a crash) never
+    // answers, so Stripe retries; a claim older than WEBHOOK_CLAIM_LEASE_MS is
+    // then taken over and the event processed again. A younger claim means a
+    // duplicate delivery while the first is still running: answer 409 and let
+    // Stripe retry later, when it will find the event completed.
     const runIdempotentDbWork = db.transaction(() => {
+        const now = Date.now();
         const result = db.prepare(
             'INSERT OR IGNORE INTO webhook_events (id, source, type, processed_at) VALUES (?, ?, ?, ?)'
-        ).run(event.id, 'stripe', event.type, Date.now());
-        if (result.changes === 0) {
-            deduped = true;
-            return null;
-        }
-        // Only the sync DB writes that depend on the event body run here. The
-        // per-event-type async handling (Stripe API calls, license emission)
-        // runs outside, after commit. We return a structured "pending" record
-        // the caller uses to drive the async phase.
-        return { kind: 'committed' };
+        ).run(event.id, 'stripe', event.type, now);
+        if (result.changes === 1) return { state: 'claimed', claimedAt: now };
+        const row = db.prepare(
+            'SELECT processed_at, completed_at FROM webhook_events WHERE id = ? AND source = ?'
+        ).get(event.id, 'stripe');
+        if (!row || row.completed_at != null) return { state: 'done' };
+        if (now - row.processed_at < WEBHOOK_CLAIM_LEASE_MS) return { state: 'in-flight' };
+        db.prepare(
+            'UPDATE webhook_events SET processed_at = ? WHERE id = ? AND source = ? AND completed_at IS NULL'
+        ).run(now, event.id, 'stripe');
+        return { state: 'reclaimed', claimedAt: now };
     });
 
     let ledgerResult;
@@ -239,15 +252,24 @@ export async function stripeWebhookHandler(req, res) {
         return res.status(500).json({ error: 'Webhook ledger failure' });
     }
 
-    if (deduped || ledgerResult === null) {
+    if (ledgerResult?.state === 'done' || !ledgerResult) {
         return res.json({ received: true, deduped: true });
+    }
+    if (ledgerResult.state === 'in-flight') {
+        return sendError(res, 409, 'Event is already being processed', { code: 'webhook_in_flight' });
+    }
+    if (ledgerResult.state === 'reclaimed') {
+        logger.warn({ eventId: event.id, eventType: event.type }, 'stripe-webhook: earlier attempt never completed — processing again');
     }
 
     // Helper: remove the idempotency row when async processing fails, so the
     // next Stripe retry reprocesses the event rather than being deduped.
     const forgetIdempotency = () => {
         try {
-            db.prepare('DELETE FROM webhook_events WHERE id = ? AND source = ?').run(event.id, 'stripe');
+            // Only this request's own claim: if a later retry took it over,
+            // that attempt owns the row now.
+            db.prepare('DELETE FROM webhook_events WHERE id = ? AND source = ? AND processed_at = ? AND completed_at IS NULL')
+                .run(event.id, 'stripe', ledgerResult.claimedAt);
         } catch (cleanupErr) {
             logger.error({ err: cleanupErr, eventId: event.id }, 'Stripe webhook: failed to roll back idempotency row after async failure');
         }
@@ -711,6 +733,18 @@ export async function stripeWebhookHandler(req, res) {
             }
         }
 
+        try {
+            const done = db.prepare('UPDATE webhook_events SET completed_at = ? WHERE id = ? AND source = ? AND processed_at = ? AND completed_at IS NULL')
+                .run(Date.now(), event.id, 'stripe', ledgerResult.claimedAt);
+            if (done.changes === 0) {
+                // A retry took the claim over after the lease ran out; it
+                // marks the event done when it finishes.
+                logger.warn({ eventId: event.id }, 'stripe-webhook: claim was taken over before this attempt finished');
+            }
+        } catch (err) {
+            // The work is done; a retry after the lease would run it again.
+            logger.error({ err, eventId: event.id }, 'stripe-webhook: could not mark event completed');
+        }
         res.json({ received: true });
     } catch (err) {
         logger.error({ err, eventType: event.type }, 'Stripe webhook processing error');
