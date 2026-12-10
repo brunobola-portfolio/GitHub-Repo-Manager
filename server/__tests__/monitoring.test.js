@@ -63,6 +63,24 @@ describe('scrubEvent', () => {
         expect(event.contexts.mail.rcpt).toBe('Bob <[email]>');
         expect(event.extra.nested[0].host).toBe('[email]');
     });
+
+    it('scrubs frame vars and keys but keeps code locations with an "@"', () => {
+        const event = scrubEvent({
+            extra: { byRecipient: { 'ana@example.pt': 3 } },
+            exception: { values: [{ value: 'x', stacktrace: { frames: [{
+                filename: '/app/node_modules/.pnpm/stripe@17.0.0/lib/x.js',
+                module: 'stripe@17.0.0',
+                vars: { to: 'ana@example.pt' },
+                context_line: 'send("ana@example.pt")',
+            }] } }] },
+        });
+        const frame = event.exception.values[0].stacktrace.frames[0];
+        expect(frame.filename).toBe('/app/node_modules/.pnpm/stripe@17.0.0/lib/x.js');
+        expect(frame.module).toBe('stripe@17.0.0');
+        expect(frame.vars.to).toBe('[email]');
+        expect(frame.context_line).toBe('send("[email]")');
+        expect(event.extra.byRecipient).toEqual({ '[email]': 3 });
+    });
 });
 
 describe('browser DSN and tunnel', () => {

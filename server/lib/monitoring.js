@@ -38,25 +38,33 @@ function pseudonymousUserId(userId) {
 // pattern is deliberately loose (any non-space run around an "@"): a false
 // positive costs a word in a report, a miss leaks an address.
 const EMAIL_RE = /[^\s<>()[\]{},;:"'`@]+@[^\s<>()[\]{},;:"'`@]+/gu;
-// Keys whose values are not free text and where an "@" is a version or a
-// package path (release "github-repo-manager@4.28.10", stack frames).
-const SCRUB_SKIP_KEYS = new Set(['release', 'dist', 'sdk', 'modules', 'stacktrace', 'debug_meta']);
-const SCRUB_MAX_DEPTH = 10;
+// Fields where an "@" is a version or a package path, never an address:
+// top-level release metadata ("github-repo-manager@4.28.10") and the code
+// location fields of a stack frame. Everything else, frame `vars` and
+// context lines included, is scrubbed.
+const SCRUB_SKIP_TOP = new Set(['release', 'dist', 'sdk', 'modules', 'debug_meta']);
+const SCRUB_SKIP_FRAME = new Set(['filename', 'abs_path', 'module', 'function', 'package', 'instruction_addr']);
+const SCRUB_MAX_DEPTH = 12;
 
 function scrubText(text) {
     return typeof text === 'string' ? text.replace(EMAIL_RE, '[email]') : text;
 }
 
-function scrubDeep(value, depth = 0) {
+function scrubDeep(value, depth = 0, inFrame = false) {
     if (typeof value === 'string') return scrubText(value);
     if (!value || typeof value !== 'object' || depth > SCRUB_MAX_DEPTH) return value;
     if (Array.isArray(value)) {
-        for (let i = 0; i < value.length; i++) value[i] = scrubDeep(value[i], depth + 1);
+        for (let i = 0; i < value.length; i++) value[i] = scrubDeep(value[i], depth + 1, inFrame);
         return value;
     }
     for (const key of Object.keys(value)) {
-        if (SCRUB_SKIP_KEYS.has(key)) continue;
-        value[key] = scrubDeep(value[key], depth + 1);
+        if (depth === 0 && SCRUB_SKIP_TOP.has(key)) continue;
+        if (inFrame && SCRUB_SKIP_FRAME.has(key)) continue;
+        const next = scrubDeep(value[key], depth + 1, key === 'frames');
+        // An address can be a key too (a map keyed by recipient).
+        const safeKey = scrubText(key);
+        if (safeKey !== key) delete value[key];
+        value[safeKey] = next;
     }
     return value;
 }
