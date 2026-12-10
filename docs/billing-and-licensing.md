@@ -263,6 +263,11 @@ answers 200. A failed subscription write, or an unexpected error while issuing
 the licence, answers **500** on purpose: the event's idempotency row is removed
 and Stripe's retry reprocesses it from scratch.
 
+The idempotency row (`webhook_events`) is a claim until `completed_at` is set at
+the end of a successful pass. If the process dies mid-event, Stripe gets no
+answer and retries: a claim older than five minutes is taken over and the
+event processed again, and a newer one gets **409** so Stripe comes back later.
+
 If email delivery fails:
 - The license key is still persisted in `issued_licenses` with `email_delivered = 0`.
 - The error is logged at `warn` level.
