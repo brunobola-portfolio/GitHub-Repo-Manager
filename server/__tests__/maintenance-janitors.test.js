@@ -24,6 +24,11 @@ testDb.exec(`
     CREATE TABLE review_assignments (id INTEGER PRIMARY KEY, requested_at DATETIME);
     CREATE TABLE workflow_runs (id INTEGER PRIMARY KEY, created_at DATETIME);
     CREATE TABLE work_board_health_snapshots (id INTEGER PRIMARY KEY, captured_at TEXT);
+    CREATE TABLE user_azure_credentials (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, label TEXT NOT NULL, host TEXT NOT NULL,
+        org TEXT, pat_encrypted TEXT NOT NULL, pat_prefix TEXT, scopes TEXT,
+        created_at TEXT NOT NULL DEFAULT (datetime('now')), last_used_at TEXT
+    );
     CREATE TABLE email_dead_letter (
         id INTEGER PRIMARY KEY AUTOINCREMENT, to_address TEXT NOT NULL, subject TEXT NOT NULL,
         body_html TEXT, body_text TEXT, context_json TEXT, attempts INTEGER NOT NULL DEFAULT 1,
@@ -40,6 +45,8 @@ vi.mock('../db.js', () => ({ default: testDb }));
 const reportException = vi.fn();
 const reportCheckIn = vi.fn(() => 'check-in-1');
 vi.mock('../lib/monitoring.js', () => ({ reportException, reportCheckIn }));
+const auditLogDirect = vi.fn();
+vi.mock('../lib/audit.js', () => ({ auditLogDirect }));
 vi.mock('../lib/logger.js', () => ({
     default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -51,6 +58,7 @@ const {
     startMaintenanceJanitors,
     stopMaintenanceJanitors,
     runDailyMaintenanceOnce,
+    azureRetentionDays,
     runHourlyMaintenanceOnce,
     purgeOldEvents,
     purgeResolvedEmailDeadLetters,
@@ -394,5 +402,33 @@ describe('daily pass Sentry cron check-in', () => {
         await runDailyMaintenanceOnce();
         expect(reportException).toHaveBeenCalledWith(boom, expect.objectContaining({ tags: expect.objectContaining({ step: 'db-backup' }) }));
         expect(reportCheckIn.mock.calls.at(-1)[1]).toBe('error');
+    });
+});
+
+describe('idle Azure DevOps token purge in the daily pass', () => {
+    it('deletes a PAT unused for over 365 days and audits it', async () => {
+        testDb.exec('DELETE FROM user_azure_credentials');
+        auditLogDirect.mockClear();
+        const ins = testDb.prepare(`INSERT INTO user_azure_credentials (user_id, label, host, pat_encrypted, created_at, last_used_at)
+            VALUES (1, ?, 'dev.azure.com', 'enc', datetime('now', ?), datetime('now', ?))`);
+        ins.run('idle', '-900 days', '-400 days');
+        ins.run('in use', '-900 days', '-3 days');
+
+        const summary = await runDailyMaintenanceOnce();
+
+        expect(summary.azureCredentialsPurged).toBe(1);
+        expect(testDb.prepare('SELECT label FROM user_azure_credentials').all()).toEqual([{ label: 'in use' }]);
+        expect(auditLogDirect).toHaveBeenCalledWith(expect.objectContaining({ action: 'user_azure_credentials.purged' }));
+    });
+});
+
+describe('azureRetentionDays', () => {
+    it('falls back to 365 for a blank or garbage value instead of disabling deletion', () => {
+        expect(azureRetentionDays(undefined)).toBe(365);
+        expect(azureRetentionDays('')).toBe(365);
+        expect(azureRetentionDays('  ')).toBe(365);
+        expect(azureRetentionDays('abc')).toBe(365);
+        expect(azureRetentionDays('90')).toBe(90);
+        expect(azureRetentionDays('0')).toBe(0);
     });
 });
