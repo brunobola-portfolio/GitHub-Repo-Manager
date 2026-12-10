@@ -697,7 +697,7 @@ describe('stripeWebhookHandler', () => {
             await stripeWebhookHandler(req, res)
 
             expect(res.statusCode).toBe(500)
-            expect(forget).toHaveBeenCalledWith('evt_mintfail', 'stripe')
+            expect(forget).toHaveBeenCalledWith('evt_mintfail', 'stripe', expect.any(Number))
         })
 
         it('yearly checkout issues a 12-month license and persists billing_period=yearly', async () => {
@@ -1160,7 +1160,7 @@ describe('stripeWebhookHandler', () => {
                     : { get: vi.fn(), run: vi.fn(() => ({ changes: 1 })), all: vi.fn(() => []) })
                 const res = await run({ id: 'evt_cancel_fail', type: 'charge.refunded', data: { object: { id: 'ch_full', refunded: true } } })
                 expect(res.statusCode).toBe(500)
-                expect(forget).toHaveBeenCalledWith('evt_cancel_fail', 'stripe')
+                expect(forget).toHaveBeenCalledWith('evt_cancel_fail', 'stripe', expect.any(Number))
             })
         })
 

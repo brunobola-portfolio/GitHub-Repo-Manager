@@ -55,6 +55,7 @@ vi.mock('../lib/stripe.js', () => ({ getStripe: () => stripe, isStripeEnabled: (
 const { default: db } = await import('../db.js')
 const { stripeWebhookHandler, WEBHOOK_CLAIM_LEASE_MS } = await import('../routes/stripe-webhooks.js')
 const { MIGRATIONS } = await import('../lib/db-migrations.js')
+const { issueLicenseForCheckout } = await import('../lib/license-issuer.js')
 
 async function deliver(id, type, object) {
     stripe.webhooks.constructEvent.mockReturnValueOnce({ id, type, data: { object } })
@@ -122,6 +123,37 @@ describe('an event whose first attempt died mid-processing', () => {
         expect(dup.statusCode).toBe(409)
         expect(status()).toBe('active')
         expect(ledger('evt_busy').completed_at).toBeNull()
+    })
+
+    // An attempt slower than the lease loses its claim to a retry. It must
+    // neither mark the event done nor delete the row the retry now owns.
+    describe('an attempt whose claim was taken over', () => {
+        const checkoutSession = {
+            id: 'cs_slow', customer: 'cus_7', subscription: 'sub_7', payment_status: 'paid',
+            metadata: { app: 'repomanager', userId: '7', tier: 'pro', billingPeriod: 'monthly' },
+            customer_details: { email: 'buyer@example.com' },
+        }
+        const takeOver = () => db.prepare("UPDATE webhook_events SET processed_at = processed_at + 999 WHERE id = 'evt_slow'").run()
+
+        it('does not mark the event completed', async () => {
+            issueLicenseForCheckout.mockImplementationOnce(async () => {
+                takeOver()
+                return { licenseKey: 'lic_fake', emailDelivered: true }
+            })
+            const res = await deliver('evt_slow', 'checkout.session.completed', checkoutSession)
+            expect(res.statusCode).toBe(200)
+            expect(ledger('evt_slow').completed_at).toBeNull()
+        })
+
+        it('does not delete the new owner\'s claim when it fails', async () => {
+            issueLicenseForCheckout.mockImplementationOnce(async () => {
+                takeOver()
+                throw new Error('signing down')
+            })
+            const res = await deliver('evt_slow', 'checkout.session.completed', checkoutSession)
+            expect(res.statusCode).toBe(500)
+            expect(ledger('evt_slow')).toEqual({ processed_at: expect.any(Number), completed_at: null })
+        })
     })
 })
 

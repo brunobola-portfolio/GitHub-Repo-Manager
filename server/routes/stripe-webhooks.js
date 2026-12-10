@@ -229,16 +229,16 @@ export async function stripeWebhookHandler(req, res) {
         const result = db.prepare(
             'INSERT OR IGNORE INTO webhook_events (id, source, type, processed_at) VALUES (?, ?, ?, ?)'
         ).run(event.id, 'stripe', event.type, now);
-        if (result.changes === 1) return 'claimed';
+        if (result.changes === 1) return { state: 'claimed', claimedAt: now };
         const row = db.prepare(
             'SELECT processed_at, completed_at FROM webhook_events WHERE id = ? AND source = ?'
         ).get(event.id, 'stripe');
-        if (!row || row.completed_at != null) return 'done';
-        if (now - row.processed_at < WEBHOOK_CLAIM_LEASE_MS) return 'in-flight';
+        if (!row || row.completed_at != null) return { state: 'done' };
+        if (now - row.processed_at < WEBHOOK_CLAIM_LEASE_MS) return { state: 'in-flight' };
         db.prepare(
             'UPDATE webhook_events SET processed_at = ? WHERE id = ? AND source = ? AND completed_at IS NULL'
         ).run(now, event.id, 'stripe');
-        return 'reclaimed';
+        return { state: 'reclaimed', claimedAt: now };
     });
 
     let ledgerResult;
@@ -249,13 +249,13 @@ export async function stripeWebhookHandler(req, res) {
         return res.status(500).json({ error: 'Webhook ledger failure' });
     }
 
-    if (ledgerResult === 'done') {
+    if (ledgerResult?.state === 'done' || !ledgerResult) {
         return res.json({ received: true, deduped: true });
     }
-    if (ledgerResult === 'in-flight') {
+    if (ledgerResult.state === 'in-flight') {
         return res.status(409).json({ error: 'Event is already being processed' });
     }
-    if (ledgerResult === 'reclaimed') {
+    if (ledgerResult.state === 'reclaimed') {
         logger.warn({ eventId: event.id, eventType: event.type }, 'stripe-webhook: earlier attempt never completed — processing again');
     }
 
@@ -263,7 +263,10 @@ export async function stripeWebhookHandler(req, res) {
     // next Stripe retry reprocesses the event rather than being deduped.
     const forgetIdempotency = () => {
         try {
-            db.prepare('DELETE FROM webhook_events WHERE id = ? AND source = ?').run(event.id, 'stripe');
+            // Only this request's own claim: if a later retry took it over,
+            // that attempt owns the row now.
+            db.prepare('DELETE FROM webhook_events WHERE id = ? AND source = ? AND processed_at = ? AND completed_at IS NULL')
+                .run(event.id, 'stripe', ledgerResult.claimedAt);
         } catch (cleanupErr) {
             logger.error({ err: cleanupErr, eventId: event.id }, 'Stripe webhook: failed to roll back idempotency row after async failure');
         }
@@ -726,8 +729,13 @@ export async function stripeWebhookHandler(req, res) {
         }
 
         try {
-            db.prepare('UPDATE webhook_events SET completed_at = ? WHERE id = ? AND source = ?')
-                .run(Date.now(), event.id, 'stripe');
+            const done = db.prepare('UPDATE webhook_events SET completed_at = ? WHERE id = ? AND source = ? AND processed_at = ? AND completed_at IS NULL')
+                .run(Date.now(), event.id, 'stripe', ledgerResult.claimedAt);
+            if (done.changes === 0) {
+                // A retry took the claim over after the lease ran out; it
+                // marks the event done when it finishes.
+                logger.warn({ eventId: event.id }, 'stripe-webhook: claim was taken over before this attempt finished');
+            }
         } catch (err) {
             // The work is done; a retry after the lease would run it again.
             logger.error({ err, eventId: event.id }, 'stripe-webhook: could not mark event completed');
