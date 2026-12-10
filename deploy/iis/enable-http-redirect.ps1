@@ -75,8 +75,14 @@ function Undo-Binding([string]$SiteName, [string]$HostName) {
     } catch {
         Write-Warning "${HostName}: could not remove the http:80 binding: $($_.Exception.Message)"
     }
-    $left = @(Get-WebBinding -Name $SiteName -Protocol http -ErrorAction SilentlyContinue) |
-        Where-Object { $_.bindingInformation -like "*:80:$HostName" }
+    # A failed lookup counts as "still there": the safe answer is the one that
+    # sends the operator to check by hand.
+    try {
+        $left = @(Get-WebBinding -Name $SiteName -Protocol http -ErrorAction Stop) |
+            Where-Object { $_.bindingInformation -like "*:80:$HostName" }
+    } catch {
+        $left = $true
+    }
     if ($left) {
         Write-Error "${HostName}: the http:80 binding is still on site '$SiteName' and http does not redirect. Remove it in IIS Manager now." -ErrorAction Continue
         return $false
@@ -109,6 +115,7 @@ function Test-Redirects([string]$HostName) {
 
 $appcmd = Join-Path $env:windir 'System32\inetsrv\appcmd.exe'
 $changed = 0
+$stillOpen = @()
 
 foreach ($hostName in $HostNames) {
     $siteName = Find-HttpsSite $hostName
@@ -169,11 +176,15 @@ foreach ($hostName in $HostNames) {
         # Runs on every exit from the block above, including continue and an
         # error, so a binding this run added never outlives a failed check.
         if ($added -and -not $verified) {
-            if (Undo-Binding $siteName $hostName) { $changed-- }
+            if (Undo-Binding $siteName $hostName) { $changed-- } else { $stillOpen += $hostName }
         }
     }
 }
 
+if ($stillOpen.Count -gt 0) {
+    Write-Host "FAILED: http:80 may still serve plain HTTP for $($stillOpen -join ', '). Remove those bindings in IIS Manager." -ForegroundColor Red
+    exit 1
+}
 if ($WhatIf) { Write-Host 'WhatIf: nothing was changed.' }
 elseif ($changed -eq 0) { Write-Host 'Nothing to change.' }
 else { Write-Host "Done: $changed change(s). From outside, check: curl -I http://bolalabs.pt/" }

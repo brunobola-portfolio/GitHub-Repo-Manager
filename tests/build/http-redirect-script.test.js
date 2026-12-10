@@ -37,6 +37,15 @@ describe('enable-http-redirect.ps1', () => {
         expect(recheck).toBeGreaterThan(undo.indexOf('Remove-WebBinding'))
         expect(undo.indexOf('return $false')).toBeGreaterThan(recheck)
         expect(undo.indexOf('removed the http:80 binding again')).toBeGreaterThan(undo.indexOf('return $false'))
+        expect(undo).toMatch(/Get-WebBinding[^\r\n]*-ErrorAction Stop[\s\S]*?\} catch \{\s+\$left = \$true/)
+    })
+
+    it('exits non-zero, before any success line, when a rollback could not be confirmed', () => {
+        expect(script).toMatch(/if \(Undo-Binding \$siteName \$hostName\) \{ \$changed-- \} else \{ \$stillOpen \+= \$hostName \}/)
+        const fail = script.indexOf('if ($stillOpen.Count -gt 0)')
+        expect(fail).toBeGreaterThan(-1)
+        expect(script.indexOf('exit 1', fail)).toBeGreaterThan(fail)
+        expect(script.indexOf('exit 1', fail)).toBeLessThan(script.indexOf('Write-Host "Done:'))
     })
 
     it('forces the site-wide redirect only when every http host on the site has HTTPS', () => {
