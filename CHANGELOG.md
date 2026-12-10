@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Saved Azure DevOps tokens are now erased automatically after 365 days without use, the same window as AI provider keys. Azure DevOps tokens expire within a year anyway; each deletion is written to the audit log, and the privacy policy says so.
+
 ## [4.28.9] - 2026-12-09
 
 ### Fixed

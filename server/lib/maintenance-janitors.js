@@ -19,7 +19,7 @@
  *   - an overlap guard prevents a slow async retention pass from re-entering
  *
  * Cadence:
- *   - daily : retention pass + gh_cache purge + resolved email-DLQ purge
+ *   - daily : retention pass (AI keys + idle Azure DevOps PATs) + gh_cache purge + resolved email-DLQ purge
  *             (heavier, low-churn)
  *   - hourly: gh_outbox succeeded-row purge + undo-log expiry (cheap, churny)
  */
@@ -34,6 +34,8 @@ import { cleanupExpired as cleanupUndoLog } from './work-board-undo-log.js';
 import { runDbBackupOnce } from './db-backup.js';
 import { runDigestPassOnce } from './digest-mailer.js';
 import { runHealthSnapshotCaptureOnce } from './work-board-health.js';
+import { purgeUnused as purgeUnusedAzureCredentials } from './azure-credentials-manager.js';
+import { auditLogDirect } from './audit.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -174,6 +176,14 @@ export async function runDailyMaintenanceOnce() {
             summary.retention = await runRetentionPass({});
         } catch (err) {
             logger.warn({ err }, '[maintenance] retention pass failed');
+        }
+        try {
+            // Same window as the AI-credential pass: one retention promise
+            // for every saved credential, not two.
+            const days = parseInt(process.env.DATA_RETENTION_DAYS ?? '365', 10);
+            summary.azureCredentialsPurged = purgeUnusedAzureCredentials({ days, audit: auditLogDirect });
+        } catch (err) {
+            logger.warn({ err }, '[maintenance] azure credential purge failed');
         }
         try {
             const maxAgeDays = config.ghCacheMaxAgeDays;
