@@ -47,6 +47,22 @@ describe('scrubEvent', () => {
         expect(event.exception.values[0].value).toBe('Resend 422: invalid recipient [email]');
         expect(JSON.stringify(event)).not.toMatch(/@/);
     });
+
+    it('redacts addresses anywhere in the event, in any shape, but keeps the release', () => {
+        const event = scrubEvent({
+            release: 'github-repo-manager@4.28.10',
+            message: { formatted: 'to joão.ção@exemplo.pt' },
+            extra: { to: 'a@b.c', nested: [{ host: 'user@10.0.0.5' }] },
+            tags: { who: 'ops@localhost' },
+            breadcrumbs: [{ message: 'mail for zé@x.pt', data: { note: 'cc x@y.io' } }],
+            contexts: { mail: { rcpt: 'Bob <bob@mail.example.com>' } },
+        });
+        const { release, ...rest } = event;
+        expect(release).toBe('github-repo-manager@4.28.10');
+        expect(JSON.stringify(rest)).not.toMatch(/@/);
+        expect(event.contexts.mail.rcpt).toBe('Bob <[email]>');
+        expect(event.extra.nested[0].host).toBe('[email]');
+    });
 });
 
 describe('browser DSN and tunnel', () => {

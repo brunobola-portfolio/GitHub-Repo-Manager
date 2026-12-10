@@ -33,11 +33,32 @@ function pseudonymousUserId(userId) {
 }
 
 // Error messages from mail providers, Stripe and SQLite can quote the address
-// they failed on. Sentry is a third party, so addresses never leave in text.
-const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+// they failed on, and a report's extra/tags/breadcrumbs can carry one too.
+// Sentry is a third party, so every string in an event is scrubbed. The
+// pattern is deliberately loose (any non-space run around an "@"): a false
+// positive costs a word in a report, a miss leaks an address.
+const EMAIL_RE = /[^\s<>()[\]{},;:"'`@]+@[^\s<>()[\]{},;:"'`@]+/gu;
+// Keys whose values are not free text and where an "@" is a version or a
+// package path (release "github-repo-manager@4.28.10", stack frames).
+const SCRUB_SKIP_KEYS = new Set(['release', 'dist', 'sdk', 'modules', 'stacktrace', 'debug_meta']);
+const SCRUB_MAX_DEPTH = 10;
 
 function scrubText(text) {
     return typeof text === 'string' ? text.replace(EMAIL_RE, '[email]') : text;
+}
+
+function scrubDeep(value, depth = 0) {
+    if (typeof value === 'string') return scrubText(value);
+    if (!value || typeof value !== 'object' || depth > SCRUB_MAX_DEPTH) return value;
+    if (Array.isArray(value)) {
+        for (let i = 0; i < value.length; i++) value[i] = scrubDeep(value[i], depth + 1);
+        return value;
+    }
+    for (const key of Object.keys(value)) {
+        if (SCRUB_SKIP_KEYS.has(key)) continue;
+        value[key] = scrubDeep(value[key], depth + 1);
+    }
+    return value;
 }
 
 function scrubUrl(url) {
@@ -63,15 +84,12 @@ export function scrubEvent(event) {
             event.request.query_string = scrubUrl(`?${event.request.query_string}`).slice(1);
         }
     }
-    if (typeof event?.message === 'string') event.message = scrubText(event.message);
-    for (const ex of event?.exception?.values || []) {
-        if (typeof ex?.value === 'string') ex.value = scrubText(ex.value);
-    }
     if (Array.isArray(event?.breadcrumbs)) {
         for (const b of event.breadcrumbs) {
             if (b?.data?.url) b.data.url = scrubUrl(b.data.url);
         }
     }
+    scrubDeep(event);
     return event;
 }
 
