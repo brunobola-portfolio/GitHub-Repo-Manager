@@ -28,7 +28,7 @@
 import { useEffect } from 'react'
 import { getSupport } from '../../utils/supportContact'
 
-const UPDATED = '8 December 2026'
+const UPDATED = '10 December 2026'
 const CONTROLLER_EMAIL = 'suporte@bolalabs.pt'
 const SOURCE_URL = 'https://github.com/brunobola-portfolio/GitHub-Repo-Manager'
 const LICENCE_URL = `${SOURCE_URL}/blob/main/LICENSE`
@@ -135,8 +135,9 @@ export default function TermsPage() {
                         regional rates of Madeira or the Azores: if your billing address is there,
                         write to us before you buy. A business in another EU country that enters
                         a valid VAT number is invoiced without VAT under the reverse-charge rule.
-                        Stripe — not this service — handles the payment and issues the invoice.
-                        Card details never reach our servers.
+                        Stripe — not this service — handles the payment, and card details never
+                        reach our servers. BolaLabs sends the invoice for each payment by e-mail;
+                        the Stripe receipt is not an invoice.
                     </p>
                     <p>
                         A subscription renews automatically each month until you cancel. Each paid

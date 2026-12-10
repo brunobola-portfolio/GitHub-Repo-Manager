@@ -19,7 +19,7 @@
  *   - an overlap guard prevents a slow async retention pass from re-entering
  *
  * Cadence:
- *   - daily : retention pass + gh_cache purge + resolved email-DLQ purge
+ *   - daily : retention pass (AI keys + idle Azure DevOps PATs) + gh_cache purge + resolved email-DLQ purge
  *             (heavier, low-churn)
  *   - hourly: gh_outbox succeeded-row purge + undo-log expiry (cheap, churny)
  */
@@ -34,6 +34,8 @@ import { cleanupExpired as cleanupUndoLog } from './work-board-undo-log.js';
 import { runDbBackupOnce } from './db-backup.js';
 import { runDigestPassOnce } from './digest-mailer.js';
 import { runHealthSnapshotCaptureOnce } from './work-board-health.js';
+import { purgeUnused as purgeUnusedAzureCredentials } from './azure-credentials-manager.js';
+import { auditLogDirect } from './audit.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -149,6 +151,17 @@ export function purgeWebhookDedupe({ database = db, days = WEBHOOK_DEDUPE_RETENT
     return info.changes;
 }
 
+/**
+ * Retention window for saved Azure DevOps tokens. A blank or non-numeric
+ * DATA_RETENTION_DAYS falls back to 365 instead of switching deletion off;
+ * only an explicit zero or negative number disables it.
+ * @returns {number}
+ */
+export function azureRetentionDays(raw = process.env.DATA_RETENTION_DAYS) {
+    const n = Number.parseInt(String(raw ?? '').trim(), 10);
+    return Number.isFinite(n) ? n : 365;
+}
+
 let dailyTimer = null;
 let hourlyTimer = null;
 
@@ -174,6 +187,15 @@ export async function runDailyMaintenanceOnce() {
             summary.retention = await runRetentionPass({});
         } catch (err) {
             logger.warn({ err }, '[maintenance] retention pass failed');
+        }
+        try {
+            // Same window as the AI-credential pass: one retention promise
+            // for every saved credential, not two.
+            const days = azureRetentionDays();
+            if (days <= 0) logger.warn({ days }, '[maintenance] DATA_RETENTION_DAYS <= 0: idle Azure DevOps tokens are kept');
+            summary.azureCredentialsPurged = purgeUnusedAzureCredentials({ days, audit: auditLogDirect });
+        } catch (err) {
+            logger.warn({ err }, '[maintenance] azure credential purge failed');
         }
         try {
             const maxAgeDays = config.ghCacheMaxAgeDays;

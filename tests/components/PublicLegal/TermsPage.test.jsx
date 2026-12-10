@@ -11,6 +11,16 @@ import { resetSupportCache } from '../../../src/utils/supportContact.js'
  * summary — anyone rewording the page has to keep them true.
  */
 describe('TermsPage — what a buyer must be told before paying', () => {
+    // In Portugal only certified invoicing software issues a valid invoice,
+    // so the Stripe receipt is not one and the page must not say Stripe
+    // issues it.
+    it('says BolaLabs sends the invoice, not Stripe', () => {
+        const { container } = render(<TermsPage />)
+        const text = container.textContent.replace(/\s+/g, ' ')
+        expect(text).toContain('BolaLabs sends the invoice for each payment by e-mail')
+        expect(text).not.toMatch(/Stripe[^.]*issues the invoice/)
+    })
+
     it('names the counterparty and a working contact', () => {
         render(<TermsPage />)
         expect(screen.getByRole('heading', { level: 1, name: /terms of service/i })).toBeInTheDocument()

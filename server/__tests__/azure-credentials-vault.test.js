@@ -250,6 +250,46 @@ describe('azure-credentials-manager — remove()', () => {
     });
 });
 
+describe('azure-credentials-manager — purgeUnused()', () => {
+    function age(id, { created, used }) {
+        testDb.prepare(`
+            UPDATE user_azure_credentials
+            SET created_at = datetime('now', ?), last_used_at = CASE WHEN ? IS NULL THEN NULL ELSE datetime('now', ?) END
+            WHERE id = ?
+        `).run(`-${created} days`, used ?? null, `-${used ?? 0} days`, id);
+    }
+
+    it('deletes PATs idle past the window and keeps recently used or new ones', () => {
+        const stale = vault.create(USER_A, credPayload({ label: 'stale' }));
+        const neverUsedOld = vault.create(USER_A, credPayload({ label: 'never used, old' }));
+        const oldButUsed = vault.create(USER_B, credPayload({ label: 'old, used', pat: PAT_B }));
+        const fresh = vault.create(USER_B, credPayload({ label: 'fresh', pat: PAT_B }));
+        age(stale.id, { created: 800, used: 400 });
+        age(neverUsedOld.id, { created: 366 });
+        age(oldButUsed.id, { created: 800, used: 10 });
+        age(fresh.id, { created: 364 });
+
+        const audit = vi.fn();
+        const deleted = vault.purgeUnused({ database: testDb, days: 365, audit });
+
+        expect(deleted).toBe(2);
+        const left = testDb.prepare('SELECT id FROM user_azure_credentials ORDER BY id').all().map((r) => r.id);
+        expect(left).toEqual([oldButUsed.id, fresh.id]);
+        expect(audit).toHaveBeenCalledTimes(2);
+        expect(audit.mock.calls.map(([e]) => e.entity_id).sort()).toEqual([String(stale.id), String(neverUsedOld.id)].sort());
+        expect(audit.mock.calls[0][0]).toMatchObject({ action: 'user_azure_credentials.purged', metadata: { reason: 'data_retention' } });
+        expect(JSON.stringify(audit.mock.calls)).not.toContain(PAT_A);
+    });
+
+    it('does nothing when the window is disabled', () => {
+        const stale = vault.create(USER_A, credPayload());
+        age(stale.id, { created: 900 });
+        expect(vault.purgeUnused({ database: testDb, days: 0 })).toBe(0);
+        expect(vault.purgeUnused({ database: testDb, days: Number.NaN })).toBe(0);
+        expect(testDb.prepare('SELECT COUNT(*) AS n FROM user_azure_credentials').get().n).toBe(1);
+    });
+});
+
 // ===========================================================================
 // Route level — /api/azure/credentials*
 // ===========================================================================
