@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.28.10] - 2026-12-10
+
 ### Added
 
 - Failures that used to reach only the server log now reach Sentry: a failed database backup or retention pass, an e-mail the retry queue gives up on, and a Stripe webhook that fails (licence issuance, subscription write, ledger, processing). Reports carry no e-mail address or subject.
@@ -4685,7 +4687,8 @@ A hardening sprint focused on closing P0–P4 audit findings: security depth (CS
 
 ---
 
-[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.9...HEAD
+[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.10...HEAD
+[4.28.10]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.9...v4.28.10
 [4.28.9]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.8...v4.28.9
 [4.28.8]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.7...v4.28.8
 [4.28.7]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.6...v4.28.7

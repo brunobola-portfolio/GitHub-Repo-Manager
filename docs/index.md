@@ -37,6 +37,8 @@ below links to the canonical page for that topic.
 
 The latest releases, in brief. Full detail and older releases: [`CHANGELOG.md`](../CHANGELOG.md).
 
+- **v4.28.10 (2026-12-10) — Silent failures reach Sentry, Stripe crash
+  window closed.** See the changelog.
 - **v4.28.9 (2026-12-09) — Legal copy matches billing.** See the changelog.
 - **v4.28.8 (2026-12-08) — Launch hardening: security, billing, ops and UI
   polish.** A rollback can undo a migration; Desktop updates always snapshot
