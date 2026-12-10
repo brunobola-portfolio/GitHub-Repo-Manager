@@ -37,6 +37,6 @@ describe('release.yml only ships commits that are on main', () => {
 
     it('the deploy and windows jobs depend on the release job', () => {
         expect(wf).toMatch(/\n {2}windows:[\s\S]*?needs: release/)
-        expect(wf).toMatch(/\n {2}deploy:\n {4}needs: \[release, windows\]/)
+        expect(wf).toMatch(/\n {2}deploy:\n {4}needs: \[release, windows, ci-gate\]/)
     })
 })

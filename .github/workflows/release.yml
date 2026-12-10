@@ -6,9 +6,10 @@ name: Release
 # and re-uploads assets instead of failing on "release already exists". Runs in
 # parallel with docker.yml.
 #
-# The tagged commit was already gated by CI on its PR before it reached main,
-# so this workflow does NOT re-run the test suite — it only builds, packages
-# and publishes, keeping releases fast.
+# This workflow does NOT re-run the test suite — it only builds, packages and
+# publishes, keeping releases fast. The deploy job waits for the CI workflow
+# to pass on the tagged commit (job ci-gate), because the release commit
+# reaches main together with its tag and was never gated on a PR.
 on:
   push:
     tags: ['v*']
@@ -540,8 +541,49 @@ jobs:
   # release download — deploy.ps1 accepts it as the gh-less path, so nothing
   # depends on a logged-in user. The last step keeps the operator's copy of
   # the tooling current from the tree this very deploy laid down.
+  # scripts/release.mjs pushes the release commit and its tag together, so CI
+  # on that commit starts at the same moment as this workflow and the header's
+  # "already gated by CI" did not hold for it. Only the deploy waits here; the
+  # release and Windows package still build in parallel. A cancelled run (a
+  # later push to main cancels it) counts as a failure: re-run CI for the
+  # commit, then re-run this job.
+  ci-gate:
+    needs: release
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.AUTO_DEPLOY == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.release.outputs.sha }}
+    steps:
+      - name: Wait for CI on the tagged commit to pass
+        run: |
+          set -euo pipefail
+          deadline=$(( $(date +%s) + 80 * 60 ))
+          while :; do
+            read -r status conclusion url < <(gh api \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&per_page=1" \
+              --jq '.workflow_runs[0] | "\(.status // "none") \(.conclusion // "none") \(.html_url // "none")"')
+            if [ "$status" = "completed" ]; then
+              if [ "$conclusion" = "success" ]; then
+                echo "CI passed on $SHA: $url"
+                exit 0
+              fi
+              echo "::error::CI on $SHA ended as '$conclusion' ($url). Fix or re-run it, then re-run this job."
+              exit 1
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::CI on $SHA did not finish within 80 minutes (status: $status). Nothing was deployed."
+              exit 1
+            fi
+            echo "CI on $SHA is '$status'; checking again in 30 s"
+            sleep 30
+          done
+
   deploy:
-    needs: [release, windows]
+    needs: [release, windows, ci-gate]
     if: ${{ startsWith(github.ref, 'refs/tags/v') && vars.AUTO_DEPLOY == 'true' }}
     runs-on: [self-hosted, Windows, bolalabs-vps]
     concurrency:
