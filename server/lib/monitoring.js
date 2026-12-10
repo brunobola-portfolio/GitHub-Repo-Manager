@@ -44,13 +44,17 @@ const EMAIL_RE = /[^\s<>()[\]{},;:"'`@/\\]+@[^\s<>()[\]{},;:"'`@/\\]+/gu;
 // ("github-repo-manager@4.28.10", ".pnpm/stripe@17.0.0/lib/x.js"). The whole
 // match must end at the version, with exactly three numeric parts, so an IPv4
 // host ("user@10.0.0.5") is still redacted. Checked per match, never per
-// field, so no field is exempt.
-const VERSION_AFTER_AT = /@v?\d+\.\d+\.\d+(?:[-+][\w.]+)?$/;
+// field, so no field is exempt. A match followed straight by another "@" is
+// never a version: "pkg@1.2.3+bob@x.com" would otherwise keep "pkg@1.2.3+bob"
+// and leave "x.com" to a scan that can no longer see its local part.
+const VERSION_AFTER_AT = /^[^@]*@v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.]+)?$/;
 const SCRUB_MAX_DEPTH = 12;
 
 function scrubText(text) {
     return typeof text === 'string'
-        ? text.replace(EMAIL_RE, (m) => (VERSION_AFTER_AT.test(m) ? m : '[email]'))
+        ? text.replace(EMAIL_RE, (m, offset, whole) => (
+            VERSION_AFTER_AT.test(m) && whole[offset + m.length] !== '@' ? m : '[email]'
+        ))
         : text;
 }
 

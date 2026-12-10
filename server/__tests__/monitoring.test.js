@@ -96,6 +96,13 @@ describe('scrubEvent', () => {
         const event = scrubEvent({ message: '.pnpm/pkg@1.2.3/alice@example.pt and C:\\pkg@1.2.3\\bob@example.pt' });
         expect(event.message).toBe('.pnpm/pkg@1.2.3/[email] and C:\\pkg@1.2.3\\[email]');
     });
+
+    it('never lets a version suffix carry an address after it', () => {
+        const event = scrubEvent({ message: 'pkg@1.2.3+bob@example.pt and pkg@1.2.3-rc.1' });
+        expect(event.message).not.toContain('bob');
+        expect(event.message).not.toContain('pkg@1.2.3+');
+        expect(event.message).toContain('pkg@1.2.3-rc.1');
+    });
 });
 
 describe('browser DSN and tunnel', () => {
