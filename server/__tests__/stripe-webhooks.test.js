@@ -30,6 +30,9 @@ vi.mock('../lib/logger.js', () => ({
     default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }))
 
+const { reportException } = vi.hoisted(() => ({ reportException: vi.fn() }))
+vi.mock('../lib/monitoring.js', () => ({ reportException }))
+
 vi.mock('../config.js', () => ({
     config: {
         stripeSecretKey: 'sk_test_fake',
@@ -512,6 +515,11 @@ describe('stripeWebhookHandler', () => {
         // Endpoint signals failure so Stripe retries (our handler replies 500).
         expect(res.statusCode).toBe(500)
         expect(res.body).toEqual({ error: 'License issuance failed' })
+        // A paid customer without a key must reach the error tracker, not just the log.
+        expect(reportException).toHaveBeenCalledWith(
+            expect.any(Error),
+            expect.objectContaining({ tags: expect.objectContaining({ component: 'stripe-webhook', step: 'license-issuance' }) }),
+        )
         // Idempotency row was explicitly removed.
         expect(deleteCalledWith).not.toBeNull()
         expect(deleteCalledWith[0]).toBe('evt_license_fail')

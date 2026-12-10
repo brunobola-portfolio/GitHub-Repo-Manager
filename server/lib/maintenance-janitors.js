@@ -34,11 +34,24 @@ import { cleanupExpired as cleanupUndoLog } from './work-board-undo-log.js';
 import { runDbBackupOnce } from './db-backup.js';
 import { runDigestPassOnce } from './digest-mailer.js';
 import { runHealthSnapshotCaptureOnce } from './work-board-health.js';
+import { reportException, reportCheckIn } from './monitoring.js';
 import { purgeUnused as purgeUnusedAzureCredentials } from './azure-credentials-manager.js';
 import { auditLogDirect } from './audit.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
+
+// Sentry cron monitor for the daily pass. The timer counts from process
+// start, not a wall-clock time, so the schedule is an interval; the margin
+// covers a restart that delays the next tick.
+export const DAILY_MONITOR_SLUG = 'daily-maintenance';
+const DAILY_MONITOR_SCHEDULE = {
+    schedule: { type: 'interval', value: 1, unit: 'day' },
+    checkinMargin: 120,
+    maxRuntime: 60,
+    failureIssueThreshold: 1,
+    recoveryThreshold: 1,
+};
 
 // GitHub event-ingestion tables that otherwise grow forever. Each is purged by
 // its natural creation timestamp. The table list is a fixed allowlist (never
@@ -181,12 +194,18 @@ export async function runDailyMaintenanceOnce() {
         return { retention: null, ghCachePurged: 0, eventsPurged: null, backup: null, skipped: true };
     }
     dailyRunning = true;
+    const checkInId = reportCheckIn(DAILY_MONITOR_SLUG, 'in_progress', { schedule: DAILY_MONITOR_SCHEDULE });
+    // Steps whose failure loses data or breaks a promise to users: the
+    // check-in is marked failed so Sentry alerts, not just a log line.
+    let critical = false;
     const summary = { retention: null, ghCachePurged: 0, eventsPurged: null, emailDlqPurged: 0, backup: null, healthSnapshots: null };
     try {
         try {
             summary.retention = await runRetentionPass({});
         } catch (err) {
             logger.warn({ err }, '[maintenance] retention pass failed');
+            reportException(err, { tags: { component: 'maintenance', step: 'retention' } });
+            critical = true;
         }
         try {
             // Same window as the AI-credential pass: one retention promise
@@ -222,6 +241,8 @@ export async function runDailyMaintenanceOnce() {
             summary.backup = await runDbBackupOnce();
         } catch (err) {
             logger.warn({ err }, '[maintenance] db backup failed');
+            reportException(err, { tags: { component: 'maintenance', step: 'db-backup' } });
+            critical = true;
         }
         try {
             // G9 portfolio health scorecard: turn each tracked repo's already-
@@ -234,6 +255,7 @@ export async function runDailyMaintenanceOnce() {
         }
         logger.info(summary, '[maintenance] daily pass complete');
     } finally {
+        reportCheckIn(DAILY_MONITOR_SLUG, critical ? 'error' : 'ok', { checkInId, schedule: DAILY_MONITOR_SCHEDULE });
         dailyRunning = false;
     }
     return summary;

@@ -3,6 +3,7 @@ import { config } from '../config.js';
 import db from '../db.js';
 import logger from '../lib/logger.js';
 import { sendError } from '../lib/response-shapes.js';
+import { reportException } from '../lib/monitoring.js';
 import { issueLicenseForCheckout, resolveLicenseOrg, revokeSubscriptionLicenses } from '../lib/license-issuer.js';
 
 // A claim this old belongs to a process that died mid-event. Processing
@@ -247,6 +248,7 @@ export async function stripeWebhookHandler(req, res) {
         ledgerResult = runIdempotentDbWork();
     } catch (err) {
         logger.error({ err, eventId: event.id }, 'Stripe webhook: idempotency ledger transaction failed');
+        reportException(err, { tags: { component: 'stripe-webhook', step: 'ledger', event_type: event.type } });
         return res.status(500).json({ error: 'Webhook ledger failure' });
     }
 
@@ -337,6 +339,7 @@ export async function stripeWebhookHandler(req, res) {
                         })();
                     } catch (err) {
                         logger.error({ err, sessionId: session.id }, 'stripe-webhook: subscription upsert failed — rolling back idempotency');
+                        reportException(err, { tags: { component: 'stripe-webhook', step: 'subscription-upsert', event_type: event.type } });
                         forgetIdempotency();
                         return res.status(500).json({ error: 'Subscription write failed' });
                     }
@@ -382,6 +385,7 @@ export async function stripeWebhookHandler(req, res) {
                         }
                     } catch (err) {
                         logger.error({ err, sessionId: session.id }, 'stripe-webhook: license issuance failed — rolling back idempotency so Stripe retry can reprocess');
+                        reportException(err, { tags: { component: 'stripe-webhook', step: 'license-issuance', event_type: event.type } });
                         forgetIdempotency();
                         return res.status(500).json({ error: 'License issuance failed' });
                     }
@@ -744,6 +748,7 @@ export async function stripeWebhookHandler(req, res) {
         res.json({ received: true });
     } catch (err) {
         logger.error({ err, eventType: event.type }, 'Stripe webhook processing error');
+        reportException(err, { tags: { component: 'stripe-webhook', step: 'processing', event_type: event.type } });
         // Async failure on a non-checkout event path (e.g. failing UPDATE on a
         // subscription row). Remove the idempotency row so Stripe's retry can
         // reprocess the event fresh rather than being silently deduped.

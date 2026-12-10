@@ -42,6 +42,9 @@ vi.mock('../lib/gh-outbox.js', () => ({ purgeOldSucceeded: purgeGhOutbox }));
 vi.mock('../lib/work-board-undo-log.js', () => ({ cleanupExpired: cleanupUndoLog }));
 vi.mock('../lib/db-backup.js', () => ({ runDbBackupOnce }));
 vi.mock('../db.js', () => ({ default: testDb }));
+const reportException = vi.fn();
+const reportCheckIn = vi.fn(() => 'check-in-1');
+vi.mock('../lib/monitoring.js', () => ({ reportException, reportCheckIn }));
 const auditLogDirect = vi.fn();
 vi.mock('../lib/audit.js', () => ({ auditLogDirect }));
 vi.mock('../lib/logger.js', () => ({
@@ -377,6 +380,28 @@ describe('purgeWebhookDedupe', () => {
 
         expect(purgeWebhookDedupe({ database: mem, now })).toBe(1);
         expect(mem.prepare('SELECT id FROM webhook_events ORDER BY id').all().map((r) => r.id)).toEqual(['evt_edge', 'evt_new']);
+    });
+});
+
+describe('daily pass Sentry cron check-in', () => {
+    beforeEach(() => { reportCheckIn.mockClear(); reportException.mockClear(); });
+
+    it('opens a check-in and closes it ok when every step passes', async () => {
+        await runDailyMaintenanceOnce();
+        expect(reportCheckIn.mock.calls.map(([slug, status]) => [slug, status])).toEqual([
+            ['daily-maintenance', 'in_progress'],
+            ['daily-maintenance', 'ok'],
+        ]);
+        expect(reportCheckIn.mock.calls[1][2]).toMatchObject({ checkInId: 'check-in-1' });
+        expect(reportCheckIn.mock.calls[0][2].schedule.schedule).toEqual({ type: 'interval', value: 1, unit: 'day' });
+    });
+
+    it('reports a failed backup and marks the check-in as error', async () => {
+        const boom = new Error('disk full');
+        runDbBackupOnce.mockRejectedValueOnce(boom);
+        await runDailyMaintenanceOnce();
+        expect(reportException).toHaveBeenCalledWith(boom, expect.objectContaining({ tags: expect.objectContaining({ step: 'db-backup' }) }));
+        expect(reportCheckIn.mock.calls.at(-1)[1]).toBe('error');
     });
 });
 
