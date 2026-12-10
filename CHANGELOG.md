@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The terms of service no longer say Stripe issues the invoice. In Portugal the Stripe receipt is not a valid invoice; BolaLabs sends one by e-mail for each payment.
+
 ## [4.28.9] - 2026-12-09
 
 ### Fixed
