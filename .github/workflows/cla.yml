@@ -1,36 +1,75 @@
-name: CLA Assistant
+name: CLA
+
+# Checks that the author of a pull request has signed CLA.md. A contributor
+# signs by commenting the exact phrase below on their pull request; the comment
+# itself is the record, kept by GitHub with its author and date.
+#
+# This replaced the "CLA Assistant" marketplace action, whose repository is
+# archived and whose node20 runtime stopped starting: every pull request from
+# 2026-12-05 showed a red "startup_failure" from it.
+#
+# pull_request_target runs with a write token, so this job must never check out
+# or execute code from the pull request. It only reads the pull request and its
+# comments through the API and writes one commit status.
 on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
   issue_comment:
     types: [created]
-  pull_request_target:
-    types: [opened, synchronize]
 
 permissions:
-  actions: write
-  contents: write
+  contents: read
   pull-requests: write
   statuses: write
 
 jobs:
-  cla-check:
+  cla:
+    if: >-
+      github.event_name == 'pull_request_target' ||
+      (github.event.issue.pull_request && contains(github.event.comment.body, 'I have read the CLA and I agree'))
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
-      - name: CLA Assistant
-        if: (github.event.comment.body == 'I have read the CLA and I agree' || github.event_name == 'pull_request_target')
-        uses: contributor-assistant/github-action@v2.6.1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/github-script@v9
         with:
-          path-to-signatures: 'signatures/cla.json'
-          path-to-document: 'CLA.md'
-          branch: 'main'
-          allowlist: 'brunobola,brunobola-portfolio,dependabot[bot],github-actions[bot]'
-          custom-notsigned-prcomment: |
-            Thank you for your contribution! Before we can merge this PR, you need to sign our
-            [Contributor License Agreement](CLA.md).
+          script: |
+            const PHRASE = 'I have read the CLA and I agree'
+            const ALLOWLIST = new Set(['brunobola', 'brunobola-portfolio', 'dependabot[bot]', 'github-actions[bot]'])
+            const { owner, repo } = context.repo
+            const number = context.payload.pull_request?.number ?? context.payload.issue.number
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: number })
+            const author = pr.user.login
 
-            Please read the CLA and comment **"I have read the CLA and I agree"** to sign.
+            let signed = ALLOWLIST.has(author)
+            if (!signed) {
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner, repo, issue_number: number, per_page: 100,
+              })
+              signed = comments.some((c) => c.user?.login === author && c.body?.trim() === PHRASE)
+            }
 
-            This is a one-time requirement. The CLA allows us to distribute your contributions
-            under the Apache-2.0 release and the commercial subscription build.
-          custom-pr-sign-comment: 'I have read the CLA and I agree'
+            const claUrl = `https://github.com/${owner}/${repo}/blob/main/CLA.md`
+            await github.rest.repos.createCommitStatus({
+              owner, repo, sha: pr.head.sha,
+              context: 'CLA',
+              state: signed ? 'success' : 'failure',
+              target_url: claUrl,
+              description: signed ? `Signed by ${author}` : `Waiting for ${author} to sign the CLA`,
+            })
+
+            if (signed) return
+            if (context.eventName === 'pull_request_target' && context.payload.action === 'opened') {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: number,
+                body: [
+                  'Thank you for your contribution! Before we can merge this pull request, you need to sign our',
+                  `[Contributor License Agreement](${claUrl}).`,
+                  '',
+                  `Please read it and reply with a comment that says exactly: **${PHRASE}**`,
+                  '',
+                  'The CLA allows us to distribute your contributions',
+                  'under the Apache-2.0 release and the commercial subscription build.',
+                ].join('\n'),
+              })
+            }
+            core.setFailed(`${author} has not signed the CLA yet.`)

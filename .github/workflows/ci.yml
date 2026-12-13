@@ -242,9 +242,13 @@ jobs:
   # flaky (see playwright.config.js) — so the way to go faster is more runners,
   # not more workers per runner. Each shard boots its own dev server, so they
   # do not contend.
+  #
+  # No `needs: [build]`: the shards run against the Vite dev server in mock
+  # mode and never read dist/, so waiting for the build only put ~100 s on the
+  # critical path of every PR. A broken build still fails the required `build`
+  # check on its own.
   e2e-shard:
     name: e2e (shard ${{ matrix.shard }}/3)
-    needs: [build]
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
