@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Security headers now come from helmet 9. The headers sent are the same; helmet 9 refuses an invalid header setting at start-up instead of warning.
+- Dependency updates: Sentry SDK 11.25, Stripe 23.3, simple-git 4.3, jose 6.3.1, express-rate-limit 8.7.6, Radix dropdown and popover, lucide-react 1.89 and @tanstack/react-virtual 3.14.33.
+
 ## [4.28.10] - 2026-12-10
 
 ### Added
