@@ -81,7 +81,21 @@ describe('useOrgs — failures are reported, and the newest org switch wins', ()
         global.fetch = vi.fn(() => json({ error: 'GitHub down' }, 502))
         const { result } = renderHook(() => useOrgs(null))
         let ok
-        await act(async () => { ok = await result.current.fetchOrgs() })
+        // The 502 is retried with fetchWithRetry's real backoff (about 8 s).
+        // Fake timers step through it one second at a time and stop as soon as
+        // the call settles: running every timer would also fire the hook's
+        // 10 s timer that clears the error this test reads.
+        vi.useFakeTimers()
+        try {
+            await act(async () => {
+                let settled = false
+                const pending = result.current.fetchOrgs().then((value) => { settled = true; return value })
+                for (let s = 0; s < 30 && !settled; s++) await vi.advanceTimersByTimeAsync(1000)
+                ok = await pending
+            })
+        } finally {
+            vi.useRealTimers()
+        }
         expect(ok).toBe(false)
         expect(result.current.error).toMatch(/organizations/i)
     })
