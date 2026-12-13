@@ -37,6 +37,8 @@ below links to the canonical page for that topic.
 
 The latest releases, in brief. Full detail and older releases: [`CHANGELOG.md`](../CHANGELOG.md).
 
+- **v4.28.11 (2026-12-13) — Helmet 9 and dependency updates.** See the
+  changelog.
 - **v4.28.10 (2026-12-10) — Silent failures reach Sentry, Stripe crash
   window closed.** See the changelog.
 - **v4.28.9 (2026-12-09) — Legal copy matches billing.** See the changelog.

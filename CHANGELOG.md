@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.28.11] - 2026-12-13
+
 ### Changed
 
 - Security headers now come from helmet 9. The headers sent are the same; helmet 9 refuses an invalid header setting at start-up instead of warning.
@@ -4692,7 +4694,8 @@ A hardening sprint focused on closing P0–P4 audit findings: security depth (CS
 
 ---
 
-[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.10...HEAD
+[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.11...HEAD
+[4.28.11]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.10...v4.28.11
 [4.28.10]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.9...v4.28.10
 [4.28.9]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.8...v4.28.9
 [4.28.8]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.7...v4.28.8
