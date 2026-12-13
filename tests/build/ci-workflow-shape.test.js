@@ -31,6 +31,21 @@ describe('ci.yml keeps the checks branch protection requires', () => {
     }
 })
 
+describe('ci.yml jobs cannot hang for hours', () => {
+    const jobsSection = ci.slice(ci.search(/^jobs:\s*$/m))
+    const keys = [...jobsSection.matchAll(/^ {2}([a-z][\w-]*):\s*$/gm)].map((m) => m[1])
+
+    it('finds the jobs it checks', () => {
+        expect(keys.length).toBeGreaterThanOrEqual(7)
+    })
+
+    for (const key of keys) {
+        it(`${key} has a timeout-minutes`, () => {
+            expect(jobBlock(ci, key)).toMatch(/^ {4}timeout-minutes:\s*\d+/m)
+        })
+    }
+})
+
 describe('ci.yml critical path', () => {
     it('starts the e2e shards without waiting for the build job', () => {
         // The shards run against the dev server in mock mode and never read

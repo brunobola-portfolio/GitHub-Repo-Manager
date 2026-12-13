@@ -14,8 +14,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Every job carries timeout-minutes. Without it a hung test runner holds the
+  # job for GitHub's 6-hour default; on 2026-12-13 the node-22 compat suite hung
+  # for 20 minutes before anyone noticed. Each limit is several times the
+  # job's normal duration.
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -60,6 +65,7 @@ jobs:
   test-shard:
     name: test (shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -120,6 +126,7 @@ jobs:
     # to point at. The shards carry the descriptive names instead.
     name: test
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: test-shard
     # `always()` so a red shard still produces the merged report and the
     # coverage artifact — that is precisely the run you need it for, which is
@@ -174,6 +181,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -220,6 +228,7 @@ jobs:
   compat-node-floor:
     name: compat (node 22 floor)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       SESSION_SECRET: ci-test-session-secret-not-real-32chars
       NODE_ENV: test
@@ -250,6 +259,7 @@ jobs:
   e2e-shard:
     name: e2e (shard ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -302,6 +312,7 @@ jobs:
     needs: e2e-shard
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
