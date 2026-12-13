@@ -39,8 +39,17 @@ describe('fetchTrackedRepos', () => {
     })
 
     it('throws on non-2xx', async () => {
-        global.fetch.mockResolvedValue(makeResponse(500, { error: 'boom' }))
-        await expect(fetchTrackedRepos({})).rejects.toThrow(/server encountered an error/i)
+        // A 500 on a read goes through fetchWithRetry's real 1 s / 2 s / 4 s
+        // backoff. Fake timers keep the assertion and skip the 9 s of waiting.
+        vi.useFakeTimers()
+        try {
+            global.fetch.mockResolvedValue(makeResponse(500, { error: 'boom' }))
+            const settled = expect(fetchTrackedRepos({})).rejects.toThrow(/server encountered an error/i)
+            await vi.runAllTimersAsync()
+            await settled
+        } finally {
+            vi.useRealTimers()
+        }
     })
 })
 
