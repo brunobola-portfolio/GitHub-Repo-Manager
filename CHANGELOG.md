@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The Stripe checkout asks the buyer to accept the Terms of Service before paying. The link comes from the Stripe account's public details. On an account with no Terms URL set there, the checkout opens without the tick box, as before.
+
 ## [4.28.11] - 2026-12-13
 
 ### Changed
