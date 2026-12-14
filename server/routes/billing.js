@@ -273,7 +273,7 @@ router.post('/checkout', requireAuth, requireStripe, async (req, res) => {
         // `app` must equal STRIPE_APP_TAG in stripe-webhooks.js: the webhook
         // ignores sessions tagged for another product on the same account.
         const metadata = { app: 'repomanager', userId: String(userId), tier, billingPeriod };
-        const session = await stripe.checkout.sessions.create({
+        const sessionParams = {
             customer: customerId,
             mode: 'subscription',
             line_items: [{ price: priceId, quantity: 1 }],
@@ -294,7 +294,23 @@ router.post('/checkout', requireAuth, requireStripe, async (req, res) => {
             // licence and refund path as a full-price one.
             allow_promotion_codes: true,
             ...tax,
-        });
+        };
+
+        // The buyer ticks "I agree to the Terms" before paying. Stripe takes
+        // the link from the account's public details and refuses the whole
+        // session when none is set there, so an operator who never filled it
+        // in gets the checkout without the tick box rather than no checkout.
+        let session;
+        try {
+            session = await stripe.checkout.sessions.create({
+                ...sessionParams,
+                consent_collection: { terms_of_service: 'required' },
+            });
+        } catch (err) {
+            if (!isTermsUrlMissing(err)) throw err;
+            logger.warn('Stripe has no Terms of Service URL in its public details; checkout opens without the Terms consent');
+            session = await stripe.checkout.sessions.create(sessionParams);
+        }
 
         res.json({ url: session.url });
     } catch (err) {
@@ -335,5 +351,13 @@ router.get('/subscription', requireAuth, (req, res) => {
 
     res.json(sub || { tier: 'free', status: 'active', current_period_end: null });
 });
+
+// Stripe refuses consent_collection.terms_of_service when the account has no
+// Terms URL in its public details; any other error is a real failure.
+function isTermsUrlMissing(err) {
+    if (err?.type !== 'StripeInvalidRequestError') return false;
+    return String(err.param || '').startsWith('consent_collection')
+        || /terms of service/i.test(String(err.message || ''));
+}
 
 export default router;

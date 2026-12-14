@@ -122,6 +122,37 @@ describe('POST /billing/checkout — promotion codes', () => {
     })
 })
 
+describe('POST /billing/checkout — Terms of Service consent', () => {
+    it('asks the buyer to accept the Terms before paying', async () => {
+        const res = await request(makeApp()).post('/api/v1/billing/checkout').send({ tier: 'pro' })
+        expect(res.status).toBe(200)
+        expect(mockSessionsCreate).toHaveBeenCalledTimes(1)
+        expect(mockSessionsCreate.mock.calls[0][0]).toMatchObject({ consent_collection: { terms_of_service: 'required' } })
+    })
+
+    it('still opens a checkout, without the consent box, on an account with no Terms URL', async () => {
+        mockSessionsCreate.mockRejectedValueOnce(Object.assign(
+            new Error('You cannot collect consent to your terms of service unless a URL is set in the Stripe Dashboard.'),
+            { type: 'StripeInvalidRequestError', param: 'consent_collection[terms_of_service]' },
+        ))
+        const res = await request(makeApp()).post('/api/v1/billing/checkout').send({ tier: 'pro' })
+        expect(res.status).toBe(200)
+        expect(res.body.url).toBe('https://checkout.stripe.test/cs_1')
+        expect(mockSessionsCreate).toHaveBeenCalledTimes(2)
+        expect(mockSessionsCreate.mock.calls[1][0]).not.toHaveProperty('consent_collection')
+        expect(mockSessionsCreate.mock.calls[1][0]).toMatchObject({ mode: 'subscription', customer: 'cus_existing' })
+    })
+
+    it('does not retry on any other Stripe error', async () => {
+        mockSessionsCreate.mockRejectedValueOnce(Object.assign(
+            new Error('No such price'), { type: 'StripeInvalidRequestError', param: 'line_items[0][price]' },
+        ))
+        const res = await request(makeApp()).post('/api/v1/billing/checkout').send({ tier: 'pro' })
+        expect(res.status).toBe(500)
+        expect(mockSessionsCreate).toHaveBeenCalledTimes(1)
+    })
+})
+
 describe('POST /billing/portal — names the configuration when one is set', () => {
     // A configuration created through the API is never Stripe's "default",
     // and a portal session created without naming one fails in live mode —
