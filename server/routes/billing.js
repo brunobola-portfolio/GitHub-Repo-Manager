@@ -6,12 +6,6 @@ import { config } from '../config.js';
 import { z } from 'zod';
 import logger from '../lib/logger.js';
 
-function isTermsUrlMissing(err) {
-    if (err?.type !== 'StripeInvalidRequestError') return false;
-    return String(err.param || '').startsWith('consent_collection')
-        || /terms of service/i.test(String(err.message || ''));
-}
-
 const router = Router();
 
 // Statuses that mean "this user is already on a paying subscription".
@@ -357,5 +351,13 @@ router.get('/subscription', requireAuth, (req, res) => {
 
     res.json(sub || { tier: 'free', status: 'active', current_period_end: null });
 });
+
+// Stripe refuses consent_collection.terms_of_service when the account has no
+// Terms URL in its public details; any other error is a real failure.
+function isTermsUrlMissing(err) {
+    if (err?.type !== 'StripeInvalidRequestError') return false;
+    return String(err.param || '').startsWith('consent_collection')
+        || /terms of service/i.test(String(err.message || ''));
+}
 
 export default router;
