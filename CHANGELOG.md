@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.28.12] - 2026-12-14
+
 ### Added
 
 - The Stripe checkout asks the buyer to accept the Terms of Service before paying. The link comes from the Stripe account's public details. On an account with no Terms URL set there, the checkout opens without the tick box, as before.
@@ -4698,7 +4700,8 @@ A hardening sprint focused on closing P0–P4 audit findings: security depth (CS
 
 ---
 
-[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.11...HEAD
+[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.12...HEAD
+[4.28.12]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.11...v4.28.12
 [4.28.11]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.10...v4.28.11
 [4.28.10]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.9...v4.28.10
 [4.28.9]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.8...v4.28.9
