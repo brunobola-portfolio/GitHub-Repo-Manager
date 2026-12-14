@@ -10,9 +10,10 @@ code: paid subscriptions buy a hosted instance, higher quotas and support
 ([subscription terms](docs/LICENSE-COMMERCIAL.md)), never permission to use
 what Apache-2.0 already grants.
 
-Before your first contribution can be merged, you must sign our [CLA](CLA.md) by
-commenting "I have read the CLA and I agree" on your pull request. This is a one-time
-requirement.
+Before a contribution can be merged, you must sign our [CLA](CLA.md) by
+commenting exactly "I have read the CLA and I agree" on the pull request. The
+`CLA` check turns green once that comment is there. It reads the comments of
+each pull request, so a new pull request needs the comment again.
 
 The CLA grants BolaLabs the right to include your contributions in both the open-source
 and commercially licensed versions. You retain full copyright over your work.
