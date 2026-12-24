@@ -131,7 +131,7 @@ retries):
 | Retries exhausted | Free | cancelled by Stripe (`customer.subscription.deleted`) when the Dashboard is set to cancel after the last retry | expires on its own `exp` |
 | Declined renewal then paid | kept | active | renewal key issued; installs pick it up at check-in |
 | Plan or period changed, and Stripe invoices it | the new plan | unchanged | key for the new plan; keys that grant more are revoked |
-| The same, while the current period is unpaid | the new plan | unchanged | none until that invoice is paid |
+| The same, while a renewal or plan change is still owed | the new plan | unchanged | none until that invoice is paid |
 
 The paid tier on the hosted app follows `active`, `trialing` and `past_due`
 (`server/middleware/require-tier.js`). Stripe Dashboard settings this table

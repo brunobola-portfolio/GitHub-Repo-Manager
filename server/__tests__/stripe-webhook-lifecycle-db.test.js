@@ -66,7 +66,9 @@ const stripe = {
     charges: { retrieve: vi.fn(async (id) => ({ id, invoice: id.replace('ch_', 'in_') })) },
     invoices: {
         retrieve: vi.fn(async (id) => ({ id, subscription: id.replace('in_', 'sub_') })),
-        list: vi.fn(async ({ subscription }) => ({ data: invoices.filter((i) => i.subscription === subscription) })),
+        list: vi.fn(async ({ subscription, status, limit }) => ({
+            data: invoices.filter((i) => i.subscription === subscription && (!status || i.status === status)).slice(0, limit),
+        })),
     },
     webhooks: { constructEvent: vi.fn() },
 }
@@ -348,15 +350,35 @@ describe('a credit for time that was never paid', () => {
     it.each([
         ['the operator raised by hand', { billing_reason: 'manual' }],
         ['the operator voided', { status: 'void' }],
-        ['for a period that has ended', { lines: { data: [{ period: { end: NOW - 1 } }] } }],
     ])('ignores an invoice %s', async (_name, over) => {
         Object.assign(invoices[0], over)
         await paid('in_change', 'subscription_update', 0)
         expect(keys('sub_a')).toHaveLength(2)
     })
 
+    it('counts a debt whose period has ended while no money comes in', async () => {
+        invoices[0].lines.data[0].period.end = NOW - 1
+        await paid('in_next', 'subscription_cycle', 0)
+        await paid('in_change', 'subscription_update', 0)
+        expect(keys('sub_a')).toHaveLength(1)
+    })
+
+    it('an upgrade paid with money gets its key once the unpaid period is over, not before', async () => {
+        await paid('in_early', 'subscription_update', 900)
+        expect(keys('sub_a')).toHaveLength(1)
+        invoices[0].lines.data[0].period.end = NOW - 1
+        await paid('in_late', 'subscription_update', 900)
+        expect(keys('sub_a')).toHaveLength(2)
+    })
+
     it('counts an invoice that names no period as owed', async () => {
         delete invoices[0].lines
+        await paid('in_change', 'subscription_update', 900)
+        expect(keys('sub_a')).toHaveLength(1)
+    })
+
+    it('finds the debt behind any number of paid invoices', async () => {
+        for (let i = 0; i < 100; i++) invoices.unshift({ id: `in_p${i}`, subscription: 'sub_a', billing_reason: 'subscription_update', status: 'paid' })
         await paid('in_change', 'subscription_update', 0)
         expect(keys('sub_a')).toHaveLength(1)
     })

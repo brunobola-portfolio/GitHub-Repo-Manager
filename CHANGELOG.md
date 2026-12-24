@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A customer whose first bank payment fails and then goes through gets the plan and the license key.
 - A failed or late last invoice no longer reopens a cancelled subscription, which blocked a new checkout.
 - A bank inquiry that closes without a dispute gives the customer their plan back.
-- Changing the plan or switching between monthly and yearly sends a license key for the new plan as soon as Stripe invoices the change. No key is sent while the current period is still unpaid.
+- Changing the plan or switching between monthly and yearly sends a license key for the new plan as soon as Stripe invoices the change. No key is sent while an earlier renewal is still owed.
 - A license key that was created but not emailed, because the server stopped at that moment, is sent when Stripe retries. An operator can also resend a key when the account has no email address.
 - Moving to a smaller plan stops the key of the larger one. The unused part of that plan is credited by Stripe.
 - Dialogs open above the header and the phone tab bar, which could cover them and still be tapped.
