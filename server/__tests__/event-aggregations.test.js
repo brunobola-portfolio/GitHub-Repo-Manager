@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// The aggregations refuse to run without a server-derived tenant scope
-// (repoIdsFilter). These fixtures own every repo they insert, so the test
-// scope is "all repo ids present" — narrowing is exercised via repoIds.
-const ALL_REPOS = Array.from({ length: 1000 }, (_, i) => i + 1)
+// The aggregations refuse to run without a server-derived event scope
+// (getEventScope). These fixtures are events of a self-hosted instance's shared
+// endpoint, and the user tracks every repo in them.
+const SCOPE = { userId: 1, sharedPool: true, sharedRepoIds: Array.from({ length: 1000 }, (_, i) => i + 1) }
 
 // ---------------------------------------------------------------------------
 // Mock db — in-memory store driven by per-test mockRows setup
@@ -63,9 +63,9 @@ beforeEach(() => {
 
 describe('listMyPendingReviews', () => {
     it('returns empty array when reviewerLogin is falsy', () => {
-        expect(listMyPendingReviews({ reviewerLogin: '' })).toEqual([])
-        expect(listMyPendingReviews({ reviewerLogin: null })).toEqual([])
-        expect(listMyPendingReviews({})).toEqual([])
+        expect(listMyPendingReviews({ reviewerLogin: '', scope: SCOPE })).toEqual([])
+        expect(listMyPendingReviews({ reviewerLogin: null, scope: SCOPE })).toEqual([])
+        expect(listMyPendingReviews({ scope: SCOPE })).toEqual([])
     })
 
     it('returns rows with ageHours computed', () => {
@@ -78,7 +78,7 @@ describe('listMyPendingReviews', () => {
             requestedAt,
         }]
 
-        const result = listMyPendingReviews({ reviewerLogin: 'bob' })
+        const result = listMyPendingReviews({ reviewerLogin: 'bob', scope: SCOPE })
         expect(result).toHaveLength(1)
         expect(result[0].repoFullName).toBe('org/repo')
         expect(result[0].prNumber).toBe(42)
@@ -88,16 +88,16 @@ describe('listMyPendingReviews', () => {
 
     it('returns empty array when no pending reviews', () => {
         mockRows = []
-        const result = listMyPendingReviews({ reviewerLogin: 'bob' })
+        const result = listMyPendingReviews({ reviewerLogin: 'bob', scope: SCOPE })
         expect(result).toEqual([])
     })
 
     it('passes reviewerLogin and limit to the query', () => {
         mockRows = []
-        listMyPendingReviews({ reviewerLogin: 'carol', limit: 10 })
+        listMyPendingReviews({ reviewerLogin: 'carol', limit: 10, scope: SCOPE })
         expect(mockPrepare).toHaveBeenCalled()
         const allCall = mockPrepare.mock.results[0].value.all
-        expect(allCall).toHaveBeenCalledWith('carol', 10)
+        expect(allCall).toHaveBeenCalledWith('carol', 1, 10)
     })
 })
 
@@ -108,7 +108,7 @@ describe('listMyPendingReviews', () => {
 describe('listStalePRs', () => {
     it('returns empty array when no stale PRs', () => {
         mockRows = []
-        expect(listStalePRs({ scopeRepoIds: ALL_REPOS })).toEqual([])
+        expect(listStalePRs({ scope: SCOPE })).toEqual([])
     })
 
     it('returns stale PR rows with ageDays', () => {
@@ -121,7 +121,7 @@ describe('listStalePRs', () => {
             openedAt,
         }]
 
-        const result = listStalePRs({ staleAfterDays: 7, scopeRepoIds: ALL_REPOS })
+        const result = listStalePRs({ staleAfterDays: 7, scope: SCOPE })
         expect(result).toHaveLength(1)
         expect(result[0].ageDays).toBeGreaterThan(13)
         expect(result[0].ageDays).toBeLessThan(15)
@@ -129,7 +129,7 @@ describe('listStalePRs', () => {
 
     it('applies repoIds filter by passing bindings', () => {
         mockRows = []
-        listStalePRs({ staleAfterDays: 7, repoIds: [1, 2, 3], scopeRepoIds: ALL_REPOS })
+        listStalePRs({ staleAfterDays: 7, repoIds: [1, 2, 3], scope: SCOPE })
         // The prepare call should include an IN clause
         const sql = mockPrepare.mock.calls[0][0]
         expect(sql).toContain('IN (')
@@ -141,29 +141,28 @@ describe('listStalePRs', () => {
         // at all, so the query spanned every tenant's events. An empty repoIds
         // means "do not narrow", never "do not scope".
         mockRows = []
-        listStalePRs({ staleAfterDays: 7, repoIds: [], scopeRepoIds: ALL_REPOS })
+        listStalePRs({ staleAfterDays: 7, repoIds: [], scope: SCOPE })
         const sql = mockPrepare.mock.calls[0][0]
-        expect(/AND repo_id IN/.test(sql)).toBe(true)
+        expect(sql).toMatch(/ingest_user_id = \? OR \(pe_open\.ingest_user_id IS NULL AND pe_open\.repo_id IN \(/)
     })
 
-    it('matches nothing when the tenant scope is empty', () => {
-        // A user who tracks no repos must see no events — the safe direction.
+    it('reads only their own events for a user who tracks no repos', () => {
         mockRows = []
-        listStalePRs({ staleAfterDays: 7, scopeRepoIds: [] })
+        listStalePRs({ staleAfterDays: 7, scope: { userId: 1, sharedPool: true, sharedRepoIds: [] } })
         const sql = mockPrepare.mock.calls[0][0]
-        expect(sql).toContain('AND 0')
-        expect(/AND repo_id IN/.test(sql)).toBe(false)
+        expect(sql).toContain('AND (pe_open.ingest_user_id = ?)')
+        expect(sql).not.toContain('ingest_user_id IS NULL')
     })
 
     it('refuses to run without a scope rather than running unscoped', () => {
         expect(() => listStalePRs({ staleAfterDays: 7 })).toThrow(/tenant boundary/)
     })
 
-    it('cannot be widened by the client past the tenant scope', () => {
+    it('ANDs the client repoIds onto the scope, so they can only narrow it', () => {
         mockRows = []
-        listStalePRs({ staleAfterDays: 7, repoIds: [1, 2, 999], scopeRepoIds: [1, 2] })
-        const bindings = mockPrepare.mock.results[0].value.all.mock.calls[0]
-        expect(bindings).not.toContain(999)
+        listStalePRs({ staleAfterDays: 7, repoIds: [999], scope: { userId: 1, sharedPool: true, sharedRepoIds: [1, 2] } })
+        const sql = mockPrepare.mock.calls[0][0].replace(/\s+/g, ' ')
+        expect(sql).toMatch(/AND \(pe_open\.ingest_user_id = \? OR \(.*?\)\)\) AND pe_open\.repo_id IN \(\?\)/)
     })
 })
 
@@ -173,8 +172,8 @@ describe('listStalePRs', () => {
 
 describe('listMyOpenIssues', () => {
     it('returns empty when assigneeLogin is falsy', () => {
-        expect(listMyOpenIssues({ assigneeLogin: null })).toEqual([])
-        expect(listMyOpenIssues({ assigneeLogin: '' })).toEqual([])
+        expect(listMyOpenIssues({ assigneeLogin: null, scope: SCOPE })).toEqual([])
+        expect(listMyOpenIssues({ assigneeLogin: '', scope: SCOPE })).toEqual([])
     })
 
     it('filters out rows where login is only a substring match', () => {
@@ -188,7 +187,7 @@ describe('listMyOpenIssues', () => {
             latestLabels: '[]',
             openedAt: daysAgo(3),
         }]
-        const result = listMyOpenIssues({ assigneeLogin: 'bob' })
+        const result = listMyOpenIssues({ assigneeLogin: 'bob', scope: SCOPE })
         expect(result).toEqual([])
     })
 
@@ -203,7 +202,7 @@ describe('listMyOpenIssues', () => {
             latestLabels: '["bug","help wanted"]',
             openedAt,
         }]
-        const result = listMyOpenIssues({ assigneeLogin: 'bob' })
+        const result = listMyOpenIssues({ assigneeLogin: 'bob', scope: SCOPE })
         expect(result).toHaveLength(1)
         expect(result[0].labels).toEqual(['bug', 'help wanted'])
         expect(result[0].ageDays).toBeGreaterThan(1)
@@ -211,7 +210,7 @@ describe('listMyOpenIssues', () => {
 
     it('returns empty array when no issues found', () => {
         mockRows = []
-        expect(listMyOpenIssues({ assigneeLogin: 'bob' })).toEqual([])
+        expect(listMyOpenIssues({ assigneeLogin: 'bob', scope: SCOPE })).toEqual([])
     })
 })
 
@@ -222,7 +221,7 @@ describe('listMyOpenIssues', () => {
 describe('deployFrequency', () => {
     it('returns zero totals when no deployments', () => {
         mockRows = []
-        const result = deployFrequency({ scopeRepoIds: ALL_REPOS })
+        const result = deployFrequency({ scope: SCOPE })
         expect(result.totalDeployments).toBe(0)
         expect(result.perDay).toEqual([])
     })
@@ -232,14 +231,14 @@ describe('deployFrequency', () => {
             { date: '2026-04-01', count: 3 },
             { date: '2026-04-02', count: 5 },
         ]
-        const result = deployFrequency({ environment: 'production', scopeRepoIds: ALL_REPOS })
+        const result = deployFrequency({ environment: 'production', scope: SCOPE })
         expect(result.totalDeployments).toBe(8)
         expect(result.perDay).toHaveLength(2)
     })
 
     it('applies repoIds filter', () => {
         mockRows = []
-        deployFrequency({ repoIds: [10, 20], scopeRepoIds: ALL_REPOS })
+        deployFrequency({ repoIds: [10, 20], scope: SCOPE })
         const sql = mockPrepare.mock.calls[0][0]
         expect(sql).toContain('IN (')
     })
@@ -247,7 +246,7 @@ describe('deployFrequency', () => {
     it('uses provided since date in query bindings', () => {
         mockRows = []
         const since = new Date('2026-01-01')
-        deployFrequency({ since, scopeRepoIds: ALL_REPOS })
+        deployFrequency({ since, scope: SCOPE })
         const allArgs = mockPrepare.mock.results[0].value.all.mock.calls[0]
         expect(allArgs).toContain('production')
         expect(allArgs).toContain(since.toISOString())
@@ -261,7 +260,7 @@ describe('deployFrequency', () => {
 describe('leadTimeForChanges', () => {
     it('returns null metrics when no data', () => {
         mockRows = []
-        const result = leadTimeForChanges({ scopeRepoIds: ALL_REPOS })
+        const result = leadTimeForChanges({ scope: SCOPE })
         expect(result.sampleSize).toBe(0)
         expect(result.medianHours).toBeNull()
         expect(result.p90).toBeNull()
@@ -275,7 +274,7 @@ describe('leadTimeForChanges', () => {
             openedAt: new Date(now - h * 60 * 60 * 1000).toISOString(),
             closedAt: now.toISOString(),
         }))
-        const result = leadTimeForChanges({ scopeRepoIds: ALL_REPOS })
+        const result = leadTimeForChanges({ scope: SCOPE })
         expect(result.sampleSize).toBe(5)
         expect(result.p50).toBeCloseTo(30, 0)
         expect(result.p90).toBeCloseTo(50, 0)
@@ -283,7 +282,7 @@ describe('leadTimeForChanges', () => {
 
     it('applies repoIds filter when provided', () => {
         mockRows = []
-        leadTimeForChanges({ repoIds: [1], scopeRepoIds: ALL_REPOS })
+        leadTimeForChanges({ repoIds: [1], scope: SCOPE })
         const sql = mockPrepare.mock.calls[0][0]
         expect(sql).toContain('IN (')
     })
@@ -297,7 +296,7 @@ describe('leadTimeForChanges', () => {
             { openedAt: iso(0), closedAt: iso(4), deployedAt: iso(10) },
             { openedAt: iso(0), closedAt: iso(2), deployedAt: null },
         ]
-        const result = leadTimeForChanges({ scopeRepoIds: ALL_REPOS })
+        const result = leadTimeForChanges({ scope: SCOPE })
         expect(result.basis).toBe('deployed')
         expect(result.sampleSize).toBe(1)
         expect(result.p50).toBe(10)
@@ -307,14 +306,14 @@ describe('leadTimeForChanges', () => {
     it('says it fell back to PR opened → merged when nothing was deployed', () => {
         const now = Date.now()
         mockRows = [{ openedAt: new Date(now - 6 * 3600 * 1000).toISOString(), closedAt: new Date(now).toISOString(), deployedAt: null }]
-        const result = leadTimeForChanges({ scopeRepoIds: ALL_REPOS })
+        const result = leadTimeForChanges({ scope: SCOPE })
         expect(result.basis).toBe('merged')
         expect(result.p50).toBeCloseTo(6, 0)
     })
 
     it('reports no basis when there are no merged PRs', () => {
         mockRows = []
-        expect(leadTimeForChanges({ scopeRepoIds: ALL_REPOS }).basis).toBeNull()
+        expect(leadTimeForChanges({ scope: SCOPE }).basis).toBeNull()
     })
 })
 
@@ -325,7 +324,7 @@ describe('leadTimeForChanges', () => {
 describe('reviewLoadByReviewer', () => {
     it('returns empty array when no data', () => {
         mockRows = []
-        expect(reviewLoadByReviewer({ scopeRepoIds: ALL_REPOS })).toEqual([])
+        expect(reviewLoadByReviewer({ scope: SCOPE })).toEqual([])
     })
 
     it('returns reviewer rows with submitted + pending counts', () => {
@@ -333,7 +332,7 @@ describe('reviewLoadByReviewer', () => {
             { reviewerLogin: 'alice', reviewsSubmitted: 12, reviewsPending: 3 },
             { reviewerLogin: 'bob',   reviewsSubmitted: 5,  reviewsPending: 8 },
         ]
-        const result = reviewLoadByReviewer({ scopeRepoIds: ALL_REPOS })
+        const result = reviewLoadByReviewer({ scope: SCOPE })
         expect(result).toHaveLength(2)
         expect(result[0].reviewerLogin).toBe('alice')
         expect(result[1].reviewsPending).toBe(8)
@@ -341,7 +340,7 @@ describe('reviewLoadByReviewer', () => {
 
     it('applies repoIds filter when provided', () => {
         mockRows = []
-        reviewLoadByReviewer({ repoIds: [5, 6], scopeRepoIds: ALL_REPOS })
+        reviewLoadByReviewer({ repoIds: [5, 6], scope: SCOPE })
         const sql = mockPrepare.mock.calls[0][0]
         expect(sql).toContain('IN (')
     })
@@ -349,7 +348,7 @@ describe('reviewLoadByReviewer', () => {
     it('uses provided since date', () => {
         mockRows = []
         const since = new Date('2026-03-01')
-        reviewLoadByReviewer({ since, scopeRepoIds: ALL_REPOS })
+        reviewLoadByReviewer({ since, scope: SCOPE })
         const allArgs = mockPrepare.mock.results[0].value.all.mock.calls[0]
         expect(allArgs).toContain(since.toISOString())
     })
@@ -362,7 +361,7 @@ describe('reviewLoadByReviewer', () => {
 describe('changeFailureRate', () => {
     it('returns null rate when no deployments in window', () => {
         mockRows = []
-        const result = changeFailureRate({ scopeRepoIds: ALL_REPOS })
+        const result = changeFailureRate({ scope: SCOPE })
         expect(result.total).toBe(0)
         expect(result.rate).toBeNull()
     })
@@ -374,7 +373,7 @@ describe('changeFailureRate', () => {
             { state: 'success' }, { state: 'success' }, { state: 'success' },
             { state: 'failure' },
         ]
-        const result = changeFailureRate({ scopeRepoIds: ALL_REPOS })
+        const result = changeFailureRate({ scope: SCOPE })
         expect(result.total).toBe(10)
         expect(result.failed).toBe(1)
         expect(result.successful).toBe(9)
@@ -383,7 +382,7 @@ describe('changeFailureRate', () => {
 
     it('treats "error" state as a failure', () => {
         mockRows = [{ state: 'success' }, { state: 'error' }]
-        const result = changeFailureRate({ scopeRepoIds: ALL_REPOS })
+        const result = changeFailureRate({ scope: SCOPE })
         expect(result.failed).toBe(1)
         expect(result.rate).toBeCloseTo(0.5, 3)
     })
@@ -396,7 +395,7 @@ describe('changeFailureRate', () => {
 describe('meanTimeToRecovery', () => {
     it('returns zero sample when no failures', () => {
         mockRows = []
-        const result = meanTimeToRecovery({ scopeRepoIds: ALL_REPOS })
+        const result = meanTimeToRecovery({ scope: SCOPE })
         expect(result.sampleSize).toBe(0)
         expect(result.p50).toBeNull()
         expect(result.unresolved).toBe(0)
@@ -416,7 +415,7 @@ describe('meanTimeToRecovery', () => {
             mkPair(40, 36), // 4h
             mkPair(50, 40), // 10h
         ]
-        const result = meanTimeToRecovery({ scopeRepoIds: ALL_REPOS })
+        const result = meanTimeToRecovery({ scope: SCOPE })
         expect(result.sampleSize).toBe(5)
         expect(result.p50).toBeCloseTo(3, 0)
         expect(result.p90).toBeCloseTo(10, 0)
@@ -429,7 +428,7 @@ describe('meanTimeToRecovery', () => {
             { repoId: 1, failedAt: hoursAgo(3), recoveredAt: null },
             { repoId: 2, failedAt: hoursAgo(2), recoveredAt: null },
         ]
-        const result = meanTimeToRecovery({ scopeRepoIds: ALL_REPOS })
+        const result = meanTimeToRecovery({ scope: SCOPE })
         expect(result.sampleSize).toBe(1)
         expect(result.unresolved).toBe(2)
     })
@@ -453,7 +452,7 @@ describe('listTechDebtIssues', () => {
                 rawAssignees: '[]', openedAt: daysAgo(3),
             },
         ]
-        const result = listTechDebtIssues({ scopeRepoIds: ALL_REPOS })
+        const result = listTechDebtIssues({ scope: SCOPE })
         expect(result).toHaveLength(1)
         expect(result[0].issueNumber).toBe(10)
         expect(result[0].labels).toContain('tech-debt')
@@ -465,9 +464,9 @@ describe('listTechDebtIssues', () => {
             { repoFullName: 'o/a', repoId: 1, issueNumber: 1, title: 't',
               rawLabels: JSON.stringify(['custom-flag']), rawAssignees: '[]', openedAt: daysAgo(1) },
         ]
-        const empty = listTechDebtIssues({ labels: ['debt'], scopeRepoIds: ALL_REPOS })
+        const empty = listTechDebtIssues({ labels: ['debt'], scope: SCOPE })
         expect(empty).toEqual([])
-        const matched = listTechDebtIssues({ labels: ['custom-flag'], scopeRepoIds: ALL_REPOS })
+        const matched = listTechDebtIssues({ labels: ['custom-flag'], scope: SCOPE })
         expect(matched).toHaveLength(1)
     })
 
@@ -476,7 +475,7 @@ describe('listTechDebtIssues', () => {
             { repoFullName: 'o/a', repoId: 1, issueNumber: 1, title: 't',
               rawLabels: 'not-json', rawAssignees: 'also-not-json', openedAt: daysAgo(1) },
         ]
-        const result = listTechDebtIssues({ scopeRepoIds: ALL_REPOS })
+        const result = listTechDebtIssues({ scope: SCOPE })
         expect(result).toEqual([])
     })
 
@@ -485,7 +484,7 @@ describe('listTechDebtIssues', () => {
             repoFullName: 'o/a', repoId: 1, issueNumber: i + 1, title: `t${i}`,
             rawLabels: JSON.stringify(['debt']), rawAssignees: '[]', openedAt: daysAgo(1),
         }))
-        const result = listTechDebtIssues({ limit: 2, scopeRepoIds: ALL_REPOS })
+        const result = listTechDebtIssues({ limit: 2, scope: SCOPE })
         expect(result).toHaveLength(2)
     })
 })
@@ -501,7 +500,7 @@ describe('techDebtHotspots', () => {
             { repoFullName: 'org/a', repoId: 1, issueNumber: 2, title: 't', rawLabels: JSON.stringify(['debt']), rawAssignees: '[]', openedAt: daysAgo(10) },
             { repoFullName: 'org/b', repoId: 2, issueNumber: 3, title: 't', rawLabels: JSON.stringify(['debt']), rawAssignees: '[]', openedAt: daysAgo(5) },
         ]
-        const result = techDebtHotspots({ scopeRepoIds: ALL_REPOS })
+        const result = techDebtHotspots({ scope: SCOPE })
         expect(result).toHaveLength(2)
         expect(result[0].repoFullName).toBe('org/a')
         expect(result[0].count).toBe(2)
@@ -516,9 +515,9 @@ describe('techDebtHotspots', () => {
 
 describe('listMyOpenPRs', () => {
     it('returns empty array when authorLogin is falsy', () => {
-        expect(listMyOpenPRs({})).toEqual([])
-        expect(listMyOpenPRs({ authorLogin: '' })).toEqual([])
-        expect(listMyOpenPRs({ authorLogin: null })).toEqual([])
+        expect(listMyOpenPRs({ scope: SCOPE })).toEqual([])
+        expect(listMyOpenPRs({ authorLogin: '', scope: SCOPE })).toEqual([])
+        expect(listMyOpenPRs({ authorLogin: null, scope: SCOPE })).toEqual([])
     })
 
     it('returns open PR rows authored by the user, newest first, with ageHours', () => {
@@ -531,7 +530,7 @@ describe('listMyOpenPRs', () => {
             openedAt,
         }]
 
-        const result = listMyOpenPRs({ authorLogin: 'alice' })
+        const result = listMyOpenPRs({ authorLogin: 'alice', scope: SCOPE })
         expect(result).toHaveLength(1)
         expect(result[0].repoFullName).toBe('foo/bar')
         expect(result[0].prNumber).toBe(42)
@@ -543,15 +542,15 @@ describe('listMyOpenPRs', () => {
 
     it('returns empty array when no open PRs found', () => {
         mockRows = []
-        expect(listMyOpenPRs({ authorLogin: 'alice' })).toEqual([])
+        expect(listMyOpenPRs({ authorLogin: 'alice', scope: SCOPE })).toEqual([])
     })
 
     it('passes authorLogin and limit to the query', () => {
         mockRows = []
-        listMyOpenPRs({ authorLogin: 'bob', limit: 25 })
+        listMyOpenPRs({ authorLogin: 'bob', limit: 25, scope: SCOPE })
         expect(mockPrepare).toHaveBeenCalled()
         const allCall = mockPrepare.mock.results[0].value.all
-        expect(allCall).toHaveBeenCalledWith('bob', 25)
+        expect(allCall).toHaveBeenCalledWith('bob', 1, 25)
     })
 
     it('sets ageHours to null when openedAt is missing', () => {
@@ -562,7 +561,7 @@ describe('listMyOpenPRs', () => {
             authorLogin: 'alice',
             openedAt: null,
         }]
-        const result = listMyOpenPRs({ authorLogin: 'alice' })
+        const result = listMyOpenPRs({ authorLogin: 'alice', scope: SCOPE })
         expect(result[0].ageHours).toBeNull()
     })
 })

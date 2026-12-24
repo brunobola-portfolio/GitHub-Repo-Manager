@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- Work Board events now belong to the account whose personal webhook URL delivered them. Before, a signed-in user could sign a payload that named somebody else's repository and then read, add to or hide that repository's events on the board (pull requests, issues, reviews, deployments). On a hosted instance, events stored before this version have no known owner and are no longer shown; lists read live from GitHub are not affected.
+- "Erase my data" and the data export now also cover the events delivered through your own webhook URL, whoever wrote them.
+
+### Fixed
+
+- The daily Work Board snapshots behind the KPI trend are written again. They failed for every user because the queries were called without a tenant scope.
+
 ## [4.28.12] - 2026-12-14
 
 ### Added

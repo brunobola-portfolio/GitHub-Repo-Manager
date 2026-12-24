@@ -799,6 +799,65 @@ export const MIGRATIONS = [
             db.exec('UPDATE webhook_events SET completed_at = processed_at WHERE completed_at IS NULL');
         },
     },
+    {
+        version: 43,
+        name: 'webhook-derived events: ingest_user_id, the tenant that delivered them',
+        up(db) {
+            // Events had no owner, so the reads trusted the repo id inside the
+            // payload. A token owner signs their own payloads and could name
+            // anyone's repository. Existing rows have no reliable owner and
+            // stay NULL; getEventScope decides who may read those.
+            for (const table of ['pr_events', 'issue_events', 'deployment_events', 'webhook_events_dead_letter']) {
+                addColumnIfMissing(db, table, 'ingest_user_id', 'INTEGER');
+            }
+            db.exec(`CREATE INDEX IF NOT EXISTS idx_pr_events_ingest
+                     ON pr_events(ingest_user_id, repo_id, pr_number)`);
+            db.exec(`CREATE INDEX IF NOT EXISTS idx_issue_events_ingest
+                     ON issue_events(ingest_user_id, repo_id, issue_number)`);
+            db.exec(`CREATE INDEX IF NOT EXISTS idx_deployment_events_ingest
+                     ON deployment_events(ingest_user_id, repo_id, created_at)`);
+
+            // The old UNIQUE (repo_id, pr_number, reviewer_login) let one
+            // tenant's event update another's row. SQLite cannot drop a table
+            // constraint, so the table is rebuilt.
+            const columns = db.prepare('PRAGMA table_info(review_assignments)').all().map((c) => c.name);
+            if (!columns.includes('ingest_user_id')) {
+                db.exec(`
+                    CREATE TABLE review_assignments_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        repo_id INTEGER NOT NULL,
+                        repo_full_name TEXT NOT NULL,
+                        pr_number INTEGER NOT NULL,
+                        reviewer_login TEXT NOT NULL,
+                        requested_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        completed_at DATETIME,
+                        state TEXT DEFAULT 'pending',
+                        ingest_user_id INTEGER
+                    );
+                    INSERT INTO review_assignments_new
+                        (id, repo_id, repo_full_name, pr_number, reviewer_login, requested_at, completed_at, state)
+                    SELECT id, repo_id, repo_full_name, pr_number, reviewer_login, requested_at, completed_at, state
+                      FROM review_assignments;
+                    DROP TABLE review_assignments;
+                    ALTER TABLE review_assignments_new RENAME TO review_assignments;
+                `);
+            }
+            db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_review_assignments_owner
+                     ON review_assignments(COALESCE(ingest_user_id, 0), repo_id, pr_number, reviewer_login)`);
+            // The rebuild drops the indexes the base schema and migration 24 made.
+            db.exec(`CREATE INDEX IF NOT EXISTS idx_review_assignments_reviewer_state
+                     ON review_assignments(reviewer_login, state)`);
+            db.exec(`CREATE INDEX IF NOT EXISTS idx_review_assignments_requested
+                     ON review_assignments(requested_at)`);
+
+            // Until now a delivery on a token URL stored the repo id its owner
+            // signed, and that id opens the shared events of a self-hosted
+            // instance. Clear it for token owners; discovery fills it back in
+            // from the GitHub API.
+            db.exec(`UPDATE work_board_tracked_repos SET repo_id = NULL
+                     WHERE user_id IN (SELECT user_id FROM webhook_ingest_tokens)`);
+        },
+    },
 ];
 
 // The highest version this build of the app knows how to apply. Used to

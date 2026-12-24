@@ -22,7 +22,7 @@ import * as aggregations from '../lib/event-aggregations.js';
 import db from '../db.js';
 import { getSnapshots } from '../lib/work-board-kpi-snapshots.js';
 import logger from '../lib/logger.js';
-import { getScopedRepoIds } from '../lib/work-board-tracking.js';
+import { getEventScope } from '../lib/work-board-tracking.js';
 
 const router = express.Router();
 
@@ -300,17 +300,17 @@ function loadDataSources(userId, userLogin) {
     // to an empty payload — the AI fact sheet will still render.
     const hasLogin = typeof userLogin === 'string' && userLogin.length > 0;
     // Server-derived tenant boundary for the event-table aggregations below —
-    // see repoIdsFilter in lib/event-aggregations.js. Without it this fact
+    // see getEventScope in lib/work-board-tracking.js. Without it this fact
     // sheet would put other tenants' private repo names and issue titles into
     // this user's AI prompt.
-    const scopeRepoIds = getScopedRepoIds(userId);
+    const scope = getEventScope(userId);
     return {
-        reviews:  hasLogin ? pluck('my_reviews', () => aggregations.listMyPendingReviews({ reviewerLogin: userLogin, limit: 20 })) : [],
-        stalePRs: pluck('stale_prs',  () => aggregations.listStalePRs({ staleAfterDays: 7, limit: 20, scopeRepoIds })),
-        issues:   hasLogin ? pluck('my_issues',  () => aggregations.listMyOpenIssues({ assigneeLogin: userLogin, limit: 20 })) : [],
+        reviews:  hasLogin ? pluck('my_reviews', () => aggregations.listMyPendingReviews({ reviewerLogin: userLogin, limit: 20, scope })) : [],
+        stalePRs: pluck('stale_prs',  () => aggregations.listStalePRs({ staleAfterDays: 7, limit: 20, scope })),
+        issues:   hasLogin ? pluck('my_issues',  () => aggregations.listMyOpenIssues({ assigneeLogin: userLogin, limit: 20, scope })) : [],
         techDebt: pluck('tech_debt', () => ({
-            items: aggregations.listTechDebtIssues({ limit: 20, scopeRepoIds }),
-            hotspots: aggregations.techDebtHotspots({ scopeRepoIds }),
+            items: aggregations.listTechDebtIssues({ limit: 20, scope }),
+            hotspots: aggregations.techDebtHotspots({ scope }),
         }), { items: [], hotspots: [] }),
     };
 }

@@ -12,7 +12,7 @@ const db = makeIntegrationDb(initDB);
 // working — the pattern AGENTS.md prescribes for widely-imported modules.
 vi.mock('../lib/work-board-tracking.js', async (importOriginal) => ({
     ...(await importOriginal()),
-    getScopedRepoIds: () => [1, 2, 3],
+    getEventScope: (userId) => ({ userId, sharedPool: true, sharedRepoIds: [1, 2, 3] }),
 }));
 
 vi.mock('../db.js', () => ({ default: db }));

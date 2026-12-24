@@ -12,7 +12,7 @@
 
 import db from '../db.js';
 import { listMyPendingReviews, listMyOpenPRs, listMyOpenIssues, listStalePRs } from './event-aggregations.js';
-import { getScopedRepoIds } from './work-board-tracking.js';
+import { getEventScope } from './work-board-tracking.js';
 import {
     fetchMyPendingReviews,
     fetchMyOpenPRs,
@@ -59,7 +59,7 @@ const SECTION_CONFIG = {
     needs_review: {
         label: 'Needs my review',
         live: ({ token, login }) => fetchMyPendingReviews({ token, login }).then(r => r.items),
-        fallback: ({ login }) => listMyPendingReviews({ reviewerLogin: login }),
+        fallback: ({ login, scope }) => listMyPendingReviews({ reviewerLogin: login, scope }),
         map: (r) => ({
             id: prKey(r.repoFullName, r.prNumber), kind: 'pr', section: 'needs_review',
             repoFullName: r.repoFullName, prNumber: r.prNumber, title: r.title,
@@ -69,7 +69,7 @@ const SECTION_CONFIG = {
     my_prs: {
         label: 'My open PRs',
         live: ({ token, login }) => fetchMyOpenPRs({ token, login }).then(r => r.items),
-        fallback: ({ login }) => listMyOpenPRs({ authorLogin: login }),
+        fallback: ({ login, scope }) => listMyOpenPRs({ authorLogin: login, scope }),
         map: (r) => ({
             id: prKey(r.repoFullName, r.prNumber), kind: 'pr', section: 'my_prs',
             repoFullName: r.repoFullName, prNumber: r.prNumber, title: r.title,
@@ -79,7 +79,7 @@ const SECTION_CONFIG = {
     mentions: {
         label: 'Mentions',
         live: ({ token, login }) => fetchMyOpenIssues({ token, login }).then(r => r.items),
-        fallback: ({ login }) => listMyOpenIssues({ assigneeLogin: login }),
+        fallback: ({ login, scope }) => listMyOpenIssues({ assigneeLogin: login, scope }),
         map: (r) => ({
             id: issueKey(r.repoFullName, r.issueNumber), kind: 'issue', section: 'mentions',
             repoFullName: r.repoFullName, issueNumber: r.issueNumber, title: r.title,
@@ -89,11 +89,10 @@ const SECTION_CONFIG = {
     stale_drafts: {
         label: 'Stale drafts',
         live: ({ token, login }) => fetchStalePRs({ token, login }).then(r => r.items),
-        // scopeRepoIds is the tenant boundary for the shared event tables —
-        // the authorLogin filter below narrows the result, it does not scope
-        // the query. See repoIdsFilter in event-aggregations.js.
-        fallback: ({ login, scopeRepoIds }) =>
-            listStalePRs({ staleAfterDays: 7, scopeRepoIds }).filter(r => r.authorLogin === login),
+        // The authorLogin filter below narrows the result; the scope is the
+        // tenant boundary. See getEventScope in work-board-tracking.js.
+        fallback: ({ login, scope }) =>
+            listStalePRs({ staleAfterDays: 7, scope }).filter(r => r.authorLogin === login),
         map: (r) => ({
             id: prKey(r.repoFullName, r.prNumber), kind: 'pr', section: 'stale_drafts',
             repoFullName: r.repoFullName, prNumber: r.prNumber, title: r.title,
@@ -107,7 +106,7 @@ const SECTION_CONFIG = {
  * (rate limit, network) fall back to the webhook/DB query so one bad section
  * never blanks the whole inbox.
  */
-async function sourceSection(key, { token, login, logger, scopeRepoIds }) {
+async function sourceSection(key, { token, login, logger, scope }) {
     const cfg = SECTION_CONFIG[key];
     if (token) {
         try {
@@ -117,7 +116,7 @@ async function sourceSection(key, { token, login, logger, scopeRepoIds }) {
             logger?.warn?.({ err, section: key }, 'inbox live fetch failed; falling back to webhook data');
         }
     }
-    return cfg.fallback({ login, scopeRepoIds }).map(cfg.map);
+    return cfg.fallback({ login, scope }).map(cfg.map);
 }
 
 /**
@@ -132,14 +131,14 @@ async function sourceSection(key, { token, login, logger, scopeRepoIds }) {
  */
 export async function composeInbox(userId, opts = {}) {
     // One lookup per compose: the tenant boundary for the webhook fallbacks.
-    const scopeRepoIds = getScopedRepoIds(userId);
+    const scope = getEventScope(userId);
     const { userLogin, token = null, sections = SECTION_KEYS, includeArchived = false, logger = null } = opts;
     const requested = sections.filter(k => SECTION_KEYS.includes(k));
     const { archived, snoozedUntil } = loadInboxState(userId);
     const now = Date.now();
 
     const sourced = await Promise.all(
-        requested.map(async key => [key, await sourceSection(key, { token, login: userLogin, logger, scopeRepoIds })]),
+        requested.map(async key => [key, await sourceSection(key, { token, login: userLogin, logger, scope })]),
     );
 
     const raw = {};

@@ -5,6 +5,7 @@ import {
     listMyOpenIssues,
     listTechDebtIssues,
 } from './event-aggregations.js';
+import { getEventScope } from './work-board-tracking.js';
 import { todayISO } from './dates.js';
 
 /**
@@ -23,10 +24,11 @@ export function writeSnapshot(db, userId) {
     ).get(userId, today);
     if (existing) return { inserted: false };
 
-    const reviews = listMyPendingReviews({ reviewerLogin: user.username, limit: 1000 });
-    const stalePRs = listStalePRs({ staleAfterDays: 7, limit: 1000 });
-    const issues = listMyOpenIssues({ assigneeLogin: user.username, limit: 1000 });
-    const techDebt = listTechDebtIssues({ limit: 1000 });
+    const scope = getEventScope(userId);
+    const reviews = listMyPendingReviews({ reviewerLogin: user.username, limit: 1000, scope });
+    const stalePRs = listStalePRs({ staleAfterDays: 7, limit: 1000, scope });
+    const issues = listMyOpenIssues({ assigneeLogin: user.username, limit: 1000, scope });
+    const techDebt = listTechDebtIssues({ limit: 1000, scope });
 
     db.prepare(
         `INSERT INTO work_board_kpi_snapshots

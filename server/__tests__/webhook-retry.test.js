@@ -31,7 +31,8 @@ function createDeadLetterTable(database) {
             attempts INTEGER NOT NULL DEFAULT 1,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             next_retry_at DATETIME,
-            resolved_at DATETIME
+            resolved_at DATETIME,
+            ingest_user_id INTEGER
         )
     `);
     database.exec(`CREATE INDEX IF NOT EXISTS idx_webhook_dl_next_retry
@@ -232,7 +233,7 @@ describe('webhook retry + dead-letter', () => {
         expect(summary.picked).toBe(1);
         expect(summary.resolved).toBe(1);
         expect(mockPullRequestHandle).toHaveBeenCalledTimes(1);
-        expect(mockPullRequestHandle).toHaveBeenCalledWith({ action: 'opened' }, 'due-1');
+        expect(mockPullRequestHandle).toHaveBeenCalledWith({ action: 'opened' }, 'due-1', { ingestUserId: null });
 
         const due = memDb
             .prepare('SELECT * FROM webhook_events_dead_letter WHERE delivery_id = ?')

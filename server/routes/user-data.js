@@ -62,6 +62,7 @@ const CONFIRM_STRING = 'ERASE MY DATA';
  */
 export const USER_KEY_COLUMNS = new Set([
     'user_id',
+    'ingest_user_id',
     'owner_id',
     'author_login',
     'reviewer_login',
@@ -124,6 +125,13 @@ export const ERASURE_REGISTRY = [
     { table: 'pr_events', action: 'erase', key: { column: 'author_login', source: 'login' } },
     { table: 'issue_events', action: 'erase', key: { column: 'author_login', source: 'login' } },
     { table: 'review_assignments', action: 'erase', key: { column: 'reviewer_login', source: 'login' } },
+
+    // Events delivered through this user's own webhook URL, whoever wrote them.
+    { table: 'pr_events', action: 'erase', key: { column: 'ingest_user_id', source: 'userId' } },
+    { table: 'issue_events', action: 'erase', key: { column: 'ingest_user_id', source: 'userId' } },
+    { table: 'deployment_events', action: 'erase', key: { column: 'ingest_user_id', source: 'userId' } },
+    { table: 'review_assignments', action: 'erase', key: { column: 'ingest_user_id', source: 'userId' } },
+    { table: 'webhook_events_dead_letter', action: 'erase', key: { column: 'ingest_user_id', source: 'userId' } },
 
     // --- Erased: personal data keyed by the user's email address ----------
     { table: 'email_dead_letter', action: 'erase', key: { column: 'to_address', source: 'email' } },
@@ -242,6 +250,15 @@ router.get('/export', requireAuth, (req, res) => {
             return rows;
         };
 
+        // Events about this login, plus those their own webhook URL delivered.
+        // The owner column names the account that delivered a row, which may be
+        // somebody else's, so it stays out of the file.
+        const events = (table, key, loginColumn) => capped(
+            table, key,
+            `SELECT * FROM ${table} WHERE ${loginColumn} = ? OR ingest_user_id = ?`,
+            login, userId,
+        ).map(({ ingest_user_id: _owner, ...row }) => row);
+
         const payload = {
             exportedAt: new Date().toISOString(),
             schemaVersion: 2,
@@ -263,11 +280,9 @@ router.get('/export', requireAuth, (req, res) => {
             ), // note: NEVER export key material — only the metadata
             migrationJobs: capped('migration_jobs', 'migrationJobs', 'SELECT * FROM migration_jobs WHERE user_id = ?', userId),
             migrationPlans: capped('migration_plans', 'migrationPlans', 'SELECT * FROM migration_plans WHERE user_id = ?', userId),
-            prEvents: login ? capped('pr_events', 'prEvents', 'SELECT * FROM pr_events WHERE author_login = ?', login) : [],
-            issueEvents: login ? capped('issue_events', 'issueEvents', 'SELECT * FROM issue_events WHERE author_login = ?', login) : [],
-            reviewAssignments: login
-                ? capped('review_assignments', 'reviewAssignments', 'SELECT * FROM review_assignments WHERE reviewer_login = ?', login)
-                : [],
+            prEvents: events('pr_events', 'prEvents', 'author_login'),
+            issueEvents: events('issue_events', 'issueEvents', 'author_login'),
+            reviewAssignments: events('review_assignments', 'reviewAssignments', 'reviewer_login'),
             communityHealthCache: all('community_health_cache', 'SELECT * FROM community_health_cache WHERE user_id = ?', userId),
             repoMetadata: all('repo_metadata', 'SELECT * FROM repo_metadata WHERE user_id = ?', userId),
             workflowRuns: capped('workflow_runs', 'workflowRuns', 'SELECT * FROM workflow_runs WHERE user_id = ?', userId),
@@ -400,13 +415,14 @@ router.delete('/', requireAuth, requireBrowserSession, (req, res) => {
             for (const entry of ERASE_ENTRIES) {
                 if (!existing.has(entry.table)) { skipped.push(entry.table); continue; }
                 const value = values[entry.key.source];
-                if (value === null || value === undefined) { deleted[entry.table] = 0; continue; }
+                deleted[entry.table] ??= 0;
+                if (value === null || value === undefined) continue;
                 // entry.table / entry.key.column are static trusted constants
                 // (never user input); the matched value is always parameterized.
                 const info = db.prepare(
                     `DELETE FROM ${entry.table} WHERE ${entry.key.column} = ?`
                 ).run(value);
-                deleted[entry.table] = info.changes;
+                deleted[entry.table] += info.changes;
             }
 
             // Tombstone the users row (preserve for audit referential integrity).

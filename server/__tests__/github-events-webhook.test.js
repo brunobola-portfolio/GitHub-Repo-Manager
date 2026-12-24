@@ -135,7 +135,7 @@ describe('githubEventsWebhookHandler', () => {
 
         expect(res.statusCode).toBe(200);
         expect(res.body).toEqual({ received: true, eventType: 'pull_request' });
-        expect(mockPullRequestHandle).toHaveBeenCalledWith(payload, 'del-3');
+        expect(mockPullRequestHandle).toHaveBeenCalledWith(payload, 'del-3', { ingestUserId: null });
     });
 
     it('returns 200 on unknown event type and does not crash', async () => {
@@ -170,7 +170,7 @@ describe('githubEventsWebhookHandler', () => {
 
         await githubEventsWebhookHandler(req, res);
 
-        expect(mockIssuesHandle).toHaveBeenCalledWith(payload, 'del-5');
+        expect(mockIssuesHandle).toHaveBeenCalledWith(payload, 'del-5', { ingestUserId: null });
     });
 
     it('routes deployment_status event to deployment handler', async () => {
@@ -186,7 +186,7 @@ describe('githubEventsWebhookHandler', () => {
 
         await githubEventsWebhookHandler(req, res);
 
-        expect(mockDeploymentHandle).toHaveBeenCalledWith(payload, 'del-6');
+        expect(mockDeploymentHandle).toHaveBeenCalledWith(payload, 'del-6', { ingestUserId: null });
     });
 
     it('response is returned BEFORE handler completes (async dispatch)', async () => {

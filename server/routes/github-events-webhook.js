@@ -93,8 +93,13 @@ export async function githubEventsWebhookHandler(req, res) {
             return;
         }
 
+        // The delivery id is unique across the event tables and the retry queue,
+        // and on a token URL its sender chooses it. Prefixing the owner keeps one
+        // tenant from using up an id that another tenant's delivery needs.
+        const eventId = tokenUserId && deliveryId ? `${tokenUserId}:${deliveryId}` : deliveryId;
+
         try {
-            await handler.handle(payload, deliveryId);
+            await handler.handle(payload, eventId, { ingestUserId: tokenUserId });
 
             // Auto-track the repo for the local user who owns it (if known).
             // payload.repository.owner.login matches users.username (GitHub login).
@@ -104,8 +109,11 @@ export async function githubEventsWebhookHandler(req, res) {
                 const repoFullName = payload?.repository?.full_name;
                 const repoId = payload?.repository?.id;
                 if (tokenUserId && repoFullName) {
-                    // Token URL: the owner is known, not guessed.
-                    upsertTrackedRepoFromWebhook(tokenUserId, repoFullName, repoId);
+                    // Token URL: the owner is known, not guessed. The repo id is
+                    // not stored: the token owner signs this payload, so the id is
+                    // their claim, and a stored id would open the shared pool of a
+                    // self-hosted instance to it (getEventScope).
+                    upsertTrackedRepoFromWebhook(tokenUserId, repoFullName, null);
                 } else {
                     const ownerLogin = payload?.repository?.owner?.login;
                     if (ownerLogin && repoFullName) {
@@ -131,14 +139,14 @@ export async function githubEventsWebhookHandler(req, res) {
             try {
                 db.prepare(`
                     INSERT INTO webhook_events_dead_letter
-                        (delivery_id, event_type, payload, last_error, next_retry_at)
-                    VALUES (?, ?, ?, ?, datetime('now', '+5 minutes'))
+                        (delivery_id, event_type, payload, last_error, ingest_user_id, next_retry_at)
+                    VALUES (?, ?, ?, ?, ?, datetime('now', '+5 minutes'))
                     ON CONFLICT(delivery_id) DO UPDATE SET
                         attempts = webhook_events_dead_letter.attempts + 1,
                         last_error = excluded.last_error,
                         next_retry_at = excluded.next_retry_at,
                         resolved_at = NULL
-                `).run(deliveryId, eventType, req.body.toString(), errorMessage);
+                `).run(eventId, eventType, req.body.toString(), errorMessage, tokenUserId);
             } catch (dlqErr) {
                 logger.error({ dlqErr, deliveryId }, 'webhook DLQ insert failed');
             }

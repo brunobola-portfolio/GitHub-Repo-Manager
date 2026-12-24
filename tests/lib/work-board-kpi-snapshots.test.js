@@ -28,6 +28,10 @@ vi.mock('../../server/lib/event-aggregations.js', () => ({
     listTechDebtIssues: vi.fn().mockReturnValue([{ id: 1 }]),
 }))
 
+vi.mock('../../server/lib/work-board-tracking.js', () => ({
+    getEventScope: (userId) => ({ userId, sharedPool: true, sharedRepoIds: [] }),
+}))
+
 const { writeSnapshot, getSnapshots, pruneSnapshots } =
     await import('../../server/lib/work-board-kpi-snapshots.js')
 
