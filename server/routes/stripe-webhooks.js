@@ -40,10 +40,36 @@ export const STRIPE_APP_TAG = 'repomanager';
  * another product's charge must never cancel, pause or resume that product's
  * subscription from here; the row is written by checkout.session.completed,
  * so anything without one was not sold by this app.
+ *
+ * A customer has one row, holding the latest subscription. Someone who
+ * cancelled and subscribed again is known by the keys issued for the earlier
+ * one; without them, refunding it left those keys working.
  */
 function ownsSubscription(subscriptionId) {
     if (!subscriptionId) return false;
-    return !!db.prepare('SELECT 1 AS owned FROM user_subscriptions WHERE stripe_subscription_id = ?').get(subscriptionId);
+    return !!db.prepare('SELECT 1 AS owned FROM user_subscriptions WHERE stripe_subscription_id = ?').get(subscriptionId)
+        || !!db.prepare('SELECT 1 AS owned FROM issued_licenses WHERE stripe_subscription_id = ?').get(subscriptionId);
+}
+
+/** 'yearly' | 'monthly' from the subscription's price, or null when it does not say. */
+function billingPeriodOf(sub) {
+    const interval = sub?.items?.data?.[0]?.price?.recurring?.interval;
+    if (interval === 'year') return 'yearly';
+    return interval === 'month' ? 'monthly' : null;
+}
+
+/**
+ * Whether the customer already holds a key for this plan and period. An
+ * invoice for a change that alters neither (a coupon, a tax id) needs no new
+ * key. The invoice's own key does not count: a retry must reach the issuer,
+ * which finishes an interrupted delivery.
+ */
+function hasKeyFor({ subscriptionId, tier, periodEnd, invoiceId }) {
+    return !!db.prepare(`
+        SELECT 1 AS held FROM issued_licenses
+        WHERE stripe_subscription_id = ? AND tier = ? AND revoked_at IS NULL AND stripe_session_id <> ?
+          AND julianday(period_end) >= julianday(?, 'unixepoch')
+    `).get(subscriptionId, tier, invoiceId, periodEnd);
 }
 
 /**
@@ -425,15 +451,17 @@ export async function stripeWebhookHandler(req, res) {
                 // this landed first it granted the tier before the money was
                 // confirmed and invoice.paid then found nothing to settle — no
                 // key was ever issued. Periods are safe to record; the tier and
-                // an 'active' status are invoice.paid's to grant. A failure
-                // status (past_due, incomplete_expired, …) still lands.
+                // an 'active' status are invoice.paid's to grant. 'past_due'
+                // does not land either: Stripe retries the payment, and the
+                // retry that succeeds still owes the licence. Only an ended
+                // subscription closes the row.
                 if (current?.status === 'incomplete') {
-                    const promotes = sub.status === 'active' || sub.status === 'trialing';
+                    const ended = sub.status === 'canceled' || sub.status === 'incomplete_expired';
                     db.prepare(`
                         UPDATE user_subscriptions SET
-                            ${promotes ? '' : 'status = ?,'} current_period_start = ?, current_period_end = ?, updated_at = datetime('now')
+                            ${ended ? 'status = ?,' : ''} current_period_start = ?, current_period_end = ?, updated_at = datetime('now')
                         WHERE stripe_subscription_id = ?
-                    `).run(...(promotes ? [] : [sub.status]), periodStart, periodEnd, sub.id);
+                    `).run(...(ended ? [localStatus(sub.status)] : []), periodStart, periodEnd, sub.id);
                     break;
                 }
 
@@ -458,6 +486,12 @@ export async function stripeWebhookHandler(req, res) {
                         tier = ?, status = ?, current_period_start = ?, current_period_end = ?, updated_at = datetime('now')
                     WHERE stripe_subscription_id = ?
                 `).run(nextTier, localStatus(sub.status), periodStart, periodEnd, sub.id);
+                // Switching between monthly and yearly in the billing portal
+                // arrives only here; the renewal key and its email read it.
+                const billingPeriod = billingPeriodOf(sub);
+                if (billingPeriod) {
+                    db.prepare('UPDATE user_subscriptions SET billing_period = ? WHERE stripe_subscription_id = ?').run(billingPeriod, sub.id);
+                }
                 break;
             }
 
@@ -560,12 +594,14 @@ export async function stripeWebhookHandler(req, res) {
             }
 
             // The only automatic way out of a hold. A dispute resolved in the
-            // operator's favour means the money stayed, so the tier is restored
+            // operator's favour, or a bank inquiry that closed without becoming
+            // a dispute ('warning_closed'), means the money stayed, so the tier is restored
             // from Stripe rather than from our own (deliberately downgraded)
             // row. A lost dispute leaves the hold exactly where it is.
             case 'charge.dispute.closed': {
                 const dispute = event.data.object;
-                if (dispute.status !== 'won' && dispute.status !== 'lost') {
+                const kept = dispute.status === 'won' || dispute.status === 'warning_closed';
+                if (!kept && dispute.status !== 'lost') {
                     logger.info({ disputeId: dispute.id, status: dispute.status }, 'stripe-webhook: dispute closed without a decision, hold stands');
                     break;
                 }
@@ -596,7 +632,7 @@ export async function stripeWebhookHandler(req, res) {
                     break;
                 }
 
-                // Won: the money stays, so billing resumes where it paused.
+                // Won, or never disputed: the money stays, so billing resumes where it paused.
                 await applySubscriptionAction(stripe, subscriptionId, 'resume');
                 const sub = await stripe.subscriptions.retrieve(subscriptionId);
                 const rawTier = sub.metadata?.tier || sub.items?.data?.[0]?.price?.metadata?.tier || 'pro';
@@ -612,9 +648,13 @@ export async function stripeWebhookHandler(req, res) {
             case 'invoice.payment_failed': {
                 const invoice = event.data.object;
                 if (invoice.subscription) {
+                    // 'cancelled': the last invoice of an ended subscription can
+                    // still fail, and reopening the row would refuse the customer
+                    // a new checkout. 'incomplete': still waiting for its first
+                    // payment, and invoice.paid needs that marker.
                     db.prepare(`
                         UPDATE user_subscriptions SET status = 'past_due', updated_at = datetime('now')
-                        WHERE stripe_subscription_id = ? AND status NOT IN ('refunded', 'disputed')
+                        WHERE stripe_subscription_id = ? AND status NOT IN ('refunded', 'disputed', 'cancelled', 'incomplete')
                     `).run(invoice.subscription);
                 }
                 break;
@@ -668,9 +708,10 @@ export async function stripeWebhookHandler(req, res) {
                         // A renewal paying does not settle a refund or a
                         // dispute on an earlier invoice: the hold stays until
                         // charge.dispute.closed (won) or the operator lifts it.
+                        // Nor does it reopen a subscription that has ended.
                         db.prepare(`
                             UPDATE user_subscriptions SET status = 'active', updated_at = datetime('now')
-                            WHERE stripe_subscription_id = ? AND status NOT IN ('refunded', 'disputed')
+                            WHERE stripe_subscription_id = ? AND status NOT IN ('refunded', 'disputed', 'cancelled')
                         `).run(invoice.subscription);
                     }
 
@@ -689,7 +730,12 @@ export async function stripeWebhookHandler(req, res) {
                     // subscription's very first invoice and would otherwise
                     // double-email a brand-new subscriber alongside the
                     // checkout.session.completed handler above.
-                    if (invoice.billing_reason === 'subscription_cycle') {
+                    //
+                    // 'subscription_update' is a change of plan or billing
+                    // period paid for mid-period; the key in the customer's
+                    // hands still names the old plan.
+                    const planChange = invoice.billing_reason === 'subscription_update';
+                    if (invoice.billing_reason === 'subscription_cycle' || planChange) {
                         const subRow = db.prepare(
                             'SELECT user_id, tier, status, billing_period FROM user_subscriptions WHERE stripe_subscription_id = ?'
                         ).get(invoice.subscription);
@@ -701,20 +747,39 @@ export async function stripeWebhookHandler(req, res) {
                         if (held) {
                             logger.warn({ subscriptionId: invoice.subscription, status: subRow.status }, 'stripe-webhook: renewal paid on a held subscription — no licence reissued');
                         }
-                        if (subRow?.user_id && !held && subRow.tier !== 'free') {
+                        const paid = subRow?.user_id && !held && subRow.tier !== 'free';
+                        let plan = paid && {
+                            tier: subRow.tier,
+                            billingPeriod: subRow.billing_period === 'yearly' ? 'yearly' : 'monthly',
+                            periodEnd: invoicePeriodEnd(invoice),
+                        };
+                        if (plan && planChange) {
+                            // Read from Stripe: this event can arrive before the
+                            // subscription.updated that records the new plan, and
+                            // the invoice also carries the credit for the old one,
+                            // whose period may end a year from now.
+                            const sub = await stripe.subscriptions.retrieve(invoice.subscription);
+                            plan = {
+                                tier: await reconcileTierFromPrice(stripe, sub, sub.metadata?.tier || plan.tier, null),
+                                billingPeriod: billingPeriodOf(sub) || plan.billingPeriod,
+                                periodEnd: sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end ?? null,
+                            };
+                            if (hasKeyFor({ subscriptionId: invoice.subscription, tier: plan.tier, periodEnd: plan.periodEnd, invoiceId: invoice.id })) plan = null;
+                        }
+                        if (plan) {
                             const user = db.prepare('SELECT email FROM users WHERE id = ?').get(subRow.user_id);
                             const recipientEmail = invoice.customer_email || user?.email;
                             if (recipientEmail) {
                                 await issueLicenseForCheckout({
                                     userId: subRow.user_id,
                                     email: recipientEmail,
-                                    tier: subRow.tier,
+                                    tier: plan.tier,
                                     seats: 1,
-                                    months: subRow.billing_period === 'yearly' ? 12 : 1,
-                                    billingPeriod: subRow.billing_period === 'yearly' ? 'yearly' : 'monthly',
-                                    periodEnd: invoicePeriodEnd(invoice),
+                                    months: plan.billingPeriod === 'yearly' ? 12 : 1,
+                                    billingPeriod: plan.billingPeriod,
+                                    periodEnd: plan.periodEnd,
                                     org: resolveLicenseOrg({ customerName: invoice.customer_name, email: recipientEmail }),
-                                    renewal: true,
+                                    ...(planChange ? { planChange: true } : { renewal: true }),
                                     stripeSubscriptionId: invoice.subscription,
                                     // invoice.id is the natural idempotency key
                                     // for a renewal reissue — one license per

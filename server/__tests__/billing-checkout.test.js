@@ -37,7 +37,7 @@ const mockStripe = {
         create: vi.fn(async () => ({ id: 'cus_new' })),
         retrieve: vi.fn(async (id) => ({ id })),
     },
-    subscriptions: { retrieve: vi.fn(async (id) => ({ id, status: 'active' })) },
+    subscriptions: { retrieve: vi.fn(async (id) => ({ id, status: 'active' })), list: vi.fn(async () => ({ data: [] })) },
     checkout: { sessions: { create: mockSessionsCreate, list: vi.fn(async () => ({ data: [] })), expire: vi.fn(async () => ({})) } },
     billingPortal: { sessions: { create: vi.fn(async () => ({ url: 'https://portal.test' })) } },
     prices: { retrieve: (...a) => mockPricesRetrieve(...a) },

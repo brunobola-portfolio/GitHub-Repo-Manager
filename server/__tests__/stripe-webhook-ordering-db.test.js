@@ -60,6 +60,7 @@ const stripe = {
     },
     subscriptions: {
         retrieve: vi.fn(async (id) => ({ id, status: 'active', items: { data: [{ current_period_end: 1_800_000_000 }] } })),
+        list: vi.fn(async () => ({ data: [] })),
         cancel: vi.fn(async () => ({})),
         update: vi.fn(async () => ({})),
     },
@@ -134,7 +135,9 @@ describe('webhook event order and terminal states, real schema', () => {
         setRow('free', 'incomplete')
         await deliver('invoice.payment_failed', { id: 'in_7', subscription: 'sub_7' })
         await deliver('customer.subscription.updated', subUpdate('past_due'))
-        expect(row()).toEqual({ tier: 'free', status: 'past_due' })
+        // Still 'incomplete', not 'past_due': Stripe retries, and the payment
+        // that succeeds has to find the licence it owes.
+        expect(row()).toEqual({ tier: 'free', status: 'incomplete' })
     })
 
     it('past_due keeps a tier the customer already paid for', async () => {
