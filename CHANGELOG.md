@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- After an operator replaces a leaked license key, no earlier key of that subscription can fetch the replacement, including keys that had already expired. Only installations the operator kept receive it.
+
+### Fixed
+
+- Upgrading a second time before the first payment has been confirmed is refused, instead of opening a second subscription.
+- A refund or a lost dispute on an earlier subscription is recognised after the customer has subscribed again, and revokes the keys that payment bought.
+- A customer whose first bank payment fails and then goes through gets the plan and the license key.
+- A failed or late last invoice no longer reopens a cancelled subscription, which blocked a new checkout.
+- A bank inquiry that closes without a dispute gives the customer their plan back.
+- Changing the plan or switching between monthly and yearly sends a license key for the new plan.
+- A license key that was created but not emailed, because the server stopped at that moment, is sent when Stripe retries. An operator can also resend a key when the account has no email address.
+- Moving to a smaller plan stops the key of the larger one. The unused part of that plan is credited by Stripe.
+
 ## [4.28.13] - 2026-12-24
 
 ### Security
@@ -27,13 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A team member can leave a team. Only owners and admins could.
 - Testing an AI key during onboarding with the key field left blank keeps the saved key instead of erasing it.
 - The daily Work Board snapshots behind the KPI trend are written again. They failed for every user because the queries were called without a tenant scope.
-- Upgrading a second time before the first payment has been confirmed is refused, instead of opening a second subscription.
-- A refund or a lost dispute on an earlier subscription is recognised after the customer has subscribed again, and revokes the keys that payment bought.
-- A customer whose first bank payment fails and then goes through gets the plan and the license key.
-- A failed or late last invoice no longer reopens a cancelled subscription, which blocked a new checkout.
-- A bank inquiry that closes without a dispute gives the customer their plan back.
-- Changing the plan or switching between monthly and yearly sends a license key for the new plan.
-- A license key that was created but not emailed, because the server stopped at that moment, is sent when Stripe retries. An operator can also resend a key when the account has no email address.
 
 ## [4.28.12] - 2026-12-14
 
