@@ -849,6 +849,13 @@ export const MIGRATIONS = [
                      ON review_assignments(reviewer_login, state)`);
             db.exec(`CREATE INDEX IF NOT EXISTS idx_review_assignments_requested
                      ON review_assignments(requested_at)`);
+
+            // Until now a delivery on a token URL stored the repo id its owner
+            // signed, and that id opens the shared events of a self-hosted
+            // instance. Clear it for token owners; discovery fills it back in
+            // from the GitHub API.
+            db.exec(`UPDATE work_board_tracked_repos SET repo_id = NULL
+                     WHERE user_id IN (SELECT user_id FROM webhook_ingest_tokens)`);
         },
     },
 ];

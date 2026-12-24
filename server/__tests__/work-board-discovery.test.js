@@ -283,4 +283,24 @@ describe('runDiscovery', () => {
         expect(row).toBeDefined();
         expect(row.is_pinned).toBe(1);
     });
+
+    it('replaces the repo id of a kept row with the one GitHub reports', async () => {
+        testDb.prepare(`
+            INSERT INTO work_board_tracked_repos (user_id, repo_full_name, repo_id, source_signal, is_pinned)
+            VALUES (?, 'org/owned-repo', 666, 'pinned', 1)
+        `).run(USER_A);
+        mockGithubApi.mockResolvedValueOnce({ data: { items: [] }});
+        mockGithubApi.mockResolvedValueOnce({ data: { items: [] }});
+        mockGithubApi.mockResolvedValueOnce({ data: { items: [] }});
+        mockGithubApi.mockResolvedValueOnce({ data: [
+            { full_name: 'org/owned-repo', id: 42, archived: false, pushed_at: '2026-04-22T08:00Z' },
+        ]});
+        mockGithubApi.mockResolvedValueOnce({ data: { login: 'disco_user_a' }});
+        mockGithubApi.mockResolvedValueOnce({ data: [] });
+
+        await runDiscovery(USER_A, 'tok', { discovery_window_days: 60, max_auto_repos: 50 });
+
+        expect(testDb.prepare('SELECT repo_id, is_pinned FROM work_board_tracked_repos WHERE user_id = ?').all(USER_A))
+            .toEqual([{ repo_id: 42, is_pinned: 1 }]);
+    });
 });

@@ -93,8 +93,13 @@ export async function githubEventsWebhookHandler(req, res) {
             return;
         }
 
+        // The delivery id is unique across the event tables and the retry queue,
+        // and on a token URL its sender chooses it. Prefixing the owner keeps one
+        // tenant from using up an id that another tenant's delivery needs.
+        const eventId = tokenUserId && deliveryId ? `${tokenUserId}:${deliveryId}` : deliveryId;
+
         try {
-            await handler.handle(payload, deliveryId, { ingestUserId: tokenUserId });
+            await handler.handle(payload, eventId, { ingestUserId: tokenUserId });
 
             // Auto-track the repo for the local user who owns it (if known).
             // payload.repository.owner.login matches users.username (GitHub login).
@@ -141,7 +146,7 @@ export async function githubEventsWebhookHandler(req, res) {
                         last_error = excluded.last_error,
                         next_retry_at = excluded.next_retry_at,
                         resolved_at = NULL
-                `).run(deliveryId, eventType, req.body.toString(), errorMessage, tokenUserId);
+                `).run(eventId, eventType, req.body.toString(), errorMessage, tokenUserId);
             } catch (dlqErr) {
                 logger.error({ dlqErr, deliveryId }, 'webhook DLQ insert failed');
             }

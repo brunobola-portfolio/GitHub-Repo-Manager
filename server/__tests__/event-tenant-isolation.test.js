@@ -32,7 +32,7 @@ const REPO = { id: 77, full_name: 'acme/private', owner: { login: 'acme' } };
 const INSTANCE_SECRET = 'instance-secret-0123456789abcdef0123456789abcdef';
 const OLD = '2026-01-01 00:00:00';
 
-async function send(event, payload, userId = null) {
+async function send(event, payload, userId = null, deliveryId = randomUUID()) {
     const body = Buffer.from(JSON.stringify({ repository: REPO, ...payload }));
     const secret = userId ? SECRETS[userId] : INSTANCE_SECRET;
     const res = { status: () => res, json: () => res };
@@ -41,7 +41,7 @@ async function send(event, payload, userId = null) {
         headers: {
             'x-hub-signature-256': 'sha256=' + createHmac('sha256', secret).update(body).digest('hex'),
             'x-github-event': event,
-            'x-github-delivery': randomUUID(),
+            'x-github-delivery': deliveryId,
         },
         body,
     }, res);
@@ -156,6 +156,15 @@ describe('one tenant cannot reach another through the event tables', () => {
         expect(row.title).toBe('Secret roadmap');
     });
 
+    it('does not let one tenant use up the delivery id of another', async () => {
+        const issue = { number: 9, title: 'x', user: { login: 'alice' }, assignees: [{ login: 'alice' }], labels: [] };
+        await send('issues', { action: 'opened', issue }, ATTACKER, 'same-id');
+        await send('issues', { action: 'opened', issue }, VICTIM, 'same-id');
+        await send('issues', { action: 'opened', issue }, VICTIM, 'same-id');
+        expect(testDb.prepare('SELECT ingest_user_id FROM issue_events ORDER BY id').all().map((r) => r.ingest_user_id))
+            .toEqual([ATTACKER, VICTIM]);
+    });
+
     it('keeps the owner when a failed delivery is retried', async () => {
         const original = HANDLERS.issues;
         HANDLERS.issues = { handle: () => { throw new Error('disk full'); } };
@@ -182,6 +191,13 @@ describe('events of the instance-wide endpoint', () => {
         await fillBoard(null);
         await send('push', { ref: 'refs/heads/main' }, ATTACKER);
         expect(agg.deployFrequency({ scope: scope(ATTACKER) }).totalDeployments).toBe(0);
+    });
+
+    it('fill in the repo id of a row that was tracked without one', async () => {
+        testDb.prepare("INSERT INTO users (id, username) VALUES (3, 'acme')").run();
+        testDb.prepare("INSERT INTO work_board_tracked_repos (user_id, repo_full_name, source_signal) VALUES (3, ?, 'pinned')").run(REPO.full_name);
+        await deploy(null);
+        expect(scope(3).sharedRepoIds).toEqual([REPO.id]);
     });
 
     it('are readable by nobody on a saas deployment', async () => {
@@ -230,6 +246,10 @@ describe('migration 43', () => {
             CREATE TABLE issue_events (repo_id, issue_number, created_at);
             CREATE TABLE deployment_events (repo_id, created_at);
             CREATE TABLE webhook_events_dead_letter (id);
+            CREATE TABLE webhook_ingest_tokens (user_id);
+            CREATE TABLE work_board_tracked_repos (user_id, repo_id);
+            INSERT INTO webhook_ingest_tokens VALUES (2);
+            INSERT INTO work_board_tracked_repos VALUES (1, 77), (2, 77);
             CREATE TABLE review_assignments (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, repo_id INTEGER NOT NULL, repo_full_name TEXT NOT NULL,
                 pr_number INTEGER NOT NULL, reviewer_login TEXT NOT NULL,
@@ -245,6 +265,9 @@ describe('migration 43', () => {
             id: 1, repo_id: 1, repo_full_name: 'o/r', pr_number: 2, reviewer_login: 'alice',
             requested_at: '2026-01-01', completed_at: null, state: 'submitted', ingest_user_id: null,
         }]);
+        // User 2 has a token, so the stored repo id may be one they made up.
+        expect(db.prepare('SELECT * FROM work_board_tracked_repos').all())
+            .toEqual([{ user_id: 1, repo_id: 77 }, { user_id: 2, repo_id: null }]);
         const add = db.prepare("INSERT INTO review_assignments (repo_id, repo_full_name, pr_number, reviewer_login, ingest_user_id) VALUES (1, 'o/r', 2, 'alice', ?)");
         expect(() => add.run(null)).toThrow(/UNIQUE/);
         expect(() => add.run(7)).not.toThrow();

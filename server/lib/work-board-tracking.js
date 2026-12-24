@@ -308,7 +308,7 @@ export function bulkUpdate(userId, repoFullNames, action) {
  *
  * @param {number|null|undefined} userId
  * @param {string} repoFullName
- * @param {number|null|undefined} repoId
+ * @param {number|null|undefined} repoId - only from a payload the instance signed
  */
 export function upsertTrackedRepoFromWebhook(userId, repoFullName, repoId) {
     if (!userId || !repoFullName) return;
@@ -317,6 +317,7 @@ export function upsertTrackedRepoFromWebhook(userId, repoFullName, repoId) {
             (user_id, repo_full_name, repo_id, source_signal, is_pinned, is_muted, last_activity_at, last_synced_at)
         VALUES (?, ?, ?, 'webhook', 0, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
         ON CONFLICT(user_id, repo_full_name) DO UPDATE SET
+            repo_id = COALESCE(excluded.repo_id, repo_id),
             last_activity_at = CURRENT_TIMESTAMP,
             last_synced_at = CURRENT_TIMESTAMP
     `).run(userId, repoFullName, repoId ?? null);

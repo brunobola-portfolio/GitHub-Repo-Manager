@@ -152,12 +152,22 @@ export async function runDiscovery(userId, token, prefs) {
             last_synced_at = CURRENT_TIMESTAMP
     `);
 
+    // A kept row is not upserted, so a missing or outdated id is set here. The
+    // id comes from the GitHub API with the user's own token.
+    const setRepoId = db.prepare(`
+        UPDATE work_board_tracked_repos SET repo_id = ?
+         WHERE user_id = ? AND repo_full_name = ? AND repo_id IS NOT ?
+    `);
+
     const tx = db.transaction(() => {
         for (const row of remove) {
             deleteRow.run(userId, row.repo_full_name);
         }
         for (const c of add) {
             upsertRow.run(userId, c.repo_full_name, c.repo_id, c.source_signal, c.last_activity_at);
+        }
+        for (const c of candidates) {
+            if (c.repo_id) setRepoId.run(c.repo_id, userId, c.repo_full_name, c.repo_id);
         }
         db.prepare(`
             INSERT INTO work_board_prefs (user_id, last_discovery_at)
