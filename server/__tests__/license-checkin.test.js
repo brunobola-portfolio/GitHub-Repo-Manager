@@ -22,12 +22,12 @@ vi.mock('../config.js', async (io) => {
     return { ...actual, config: cfg }
 })
 
-// Keys in these tests are "grm_lic_<lid>|<tier>|<exp>": the fake signature
+// Keys in these tests are "grm_lic_<lid>|<tier>|<exp>[|<iat>]": the fake signature
 // check reads them back; anything else is a forgery.
-function fakeKey(lid, tier = 'pro', exp = Math.floor(Date.now() / 1000) + 86400 * 30) { return `grm_lic_${lid}|${tier}|${exp}` }
+function fakeKey(lid, tier = 'pro', exp = Math.floor(Date.now() / 1000) + 86400 * 30, iat = 0) { return `grm_lic_${lid}|${tier}|${exp}${iat ? `|${iat}` : ''}` }
 function decode(key) {
-    const m = /^grm_lic_([^|]+)\|([^|]+)\|(\d+)$/.exec(key || '')
-    return m ? { lid: m[1], tier: m[2], exp: Number(m[3]) } : null
+    const m = /^grm_lic_([^|]+)\|([^|]+)\|(\d+)(?:\|(\d+))?$/.exec(key || '')
+    return m ? { lid: m[1], tier: m[2], exp: Number(m[3]), iat: Number(m[4] ?? 0) } : null
 }
 vi.mock('../lib/license.js', async (io) => ({
     ...(await io()),
@@ -134,6 +134,7 @@ describe('POST /api/v1/license/checkin (issuer)', () => {
         testDb.prepare("UPDATE issued_licenses SET revoked_at = datetime('now'), revoke_reason = 'rotated' WHERE lid = ?").run(oldLid)
         testDb.prepare("INSERT INTO revoked_licenses (lid, reason) VALUES (?, 'rotated: leak')").run(oldLid)
         issue(newLid, sub)
+        testDb.prepare('UPDATE issued_licenses SET stripe_session_id = ? WHERE lid = ?').run(`rotation:${newLid}`, newLid)
         for (const seq of keepSeqs) testDb.prepare("UPDATE license_installs SET rotation_kept_at = datetime('now') WHERE sub_ref = ? AND seq = ?").run(sub, seq)
     }
 
@@ -169,6 +170,32 @@ describe('POST /api/v1/license/checkin (issuer)', () => {
         expect(leaker.body.data).toMatchObject({ status: 'revoked', latestKey: null })
         const noMachine = await checkin({ key: fakeKey('x1'), installId: '77777777-2222-4333-8444-555555555555' })
         expect(noMachine.body.data.latestKey).toBeNull()
+    })
+
+    it('after a rotation, last month\'s expired key cannot fetch the replacement either', async () => {
+        issue('w0', 'sub_w', -5)
+        issue('w1', 'sub_w')
+        await checkin({ key: fakeKey('w0'), installId: INSTALL })
+        rotate('w1', 'w2', 'sub_w', [1])
+        const leaker = await checkin({ key: fakeKey('w0'), installId: OTHER })
+        expect(leaker.body.data.latestKey).toBeNull()
+        const { listInstalls } = await import('../lib/license-installs.js')
+        expect(listInstalls('sub_w').map((i) => [i.seq, i.awaitingTrust]).sort()).toEqual([[1, false], [2, true]])
+        const kept = await checkin({ key: fakeKey('w0'), installId: INSTALL })
+        expect(kept.body.data.latestKey).toMatch(/^grm_lic_w2\|/)
+    })
+
+    it('a key replaced by a change of plan is exchanged for the new one, but not after a rotation', async () => {
+        issue('p1', 'sub_p', 300)
+        issue('p2', 'sub_p', 30)
+        testDb.prepare("UPDATE issued_licenses SET revoked_at = datetime('now'), revoke_reason = 'superseded' WHERE lid = 'p1'").run()
+        testDb.prepare("INSERT INTO revoked_licenses (lid, reason) VALUES ('p1', 'superseded')").run()
+        const res = await checkin({ key: fakeKey('p1'), installId: INSTALL })
+        expect(res.body.data).toMatchObject({ status: 'ok', revoked: ['p1'] })
+        expect(res.body.data.latestKey).toMatch(/^grm_lic_p2\|/)
+        rotate('p2', 'p3', 'sub_p', [])
+        const later = await checkin({ key: fakeKey('p1'), installId: OTHER })
+        expect(later.body.data.latestKey).toBeNull()
     })
 
     it('an installation kept in an earlier rotation is not kept through a later one', async () => {
@@ -244,6 +271,18 @@ describe('checkInOnce (self-hosted client)', () => {
         const replacement = fakeKey('rot-new', 'pro', exp)
         await client.checkInOnce({ fetchImpl: answer({ status: 'ok', latestKey: replacement, revoked: ['rot-old'], installs: null }) })
         expect(getStoredLicense().licenseKey).toBe(replacement)
+    })
+
+    it('takes the key of an upgraded plan issued later for the same end date, but not an earlier one', async () => {
+        const exp = Math.floor(Date.now() / 1000) + 86400 * 20
+        const cur = fakeKey('up-pro', 'pro', exp, 200)
+        setStoredLicense(cur, decode(cur), null)
+        const offer = (key) => client.checkInOnce({ fetchImpl: answer({ status: 'ok', latestKey: key, revoked: [], installs: null }) })
+        await offer(fakeKey('up-old', 'pro', exp, 100))
+        expect(getStoredLicense().licenseKey).toBe(cur)
+        const upgraded = fakeKey('up-ent', 'enterprise', exp, 300)
+        await offer(upgraded)
+        expect(getStoredLicense().licenseKey).toBe(upgraded)
     })
 
     it('a blocked installation keeps its key and records the status', async () => {

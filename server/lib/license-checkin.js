@@ -207,11 +207,14 @@ export async function checkInOnce({ fetchImpl = globalThis.fetch } = {}) {
         }
         // A rotated key's replacement runs to the same end date, so "runs
         // longer" alone would refuse it and leave this install on a dead key.
+        // So does the key of an upgraded plan, issued later for the same end.
         const currentRevoked = Boolean(current?.lid && revoked.includes(current.lid))
 
         if (typeof data.latestKey === 'string' && PUBLIC_KEY) {
             const verified = await verifyLicenseKey(data.latestKey, () => PUBLIC_KEY)
-            const newer = verified.ok && (currentRevoked || !current?.exp || (verified.payload.exp ?? 0) > current.exp)
+            const exp = verified.payload?.exp ?? 0
+            const newer = verified.ok && (currentRevoked || !current?.exp || exp > current.exp
+                || (exp === current.exp && verified.payload.iat > current.iat))
             if (newer && envKey) {
                 // An env-pinned key cannot be replaced from here; say so.
                 state.renewalPending = true

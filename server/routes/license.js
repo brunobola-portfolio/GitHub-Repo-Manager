@@ -22,10 +22,9 @@ import {
 import {
   installLimit,
   newerKeyFor,
-  keptThroughRotation,
+  mayReceiveNewest,
   noteSharingLevel,
   recordCheckin,
-  revocationOf,
   revokedLidsFor,
   sharingLevel,
   subscriptionRefFor,
@@ -180,10 +179,9 @@ router.post('/checkin', checkinLimiter, async (req, res) => {
     })
     const revoked = revokedLidsFor(subRef, payload.lid)
     const presentedRevoked = revoked.includes(payload.lid)
-    // A rotated key is replaced only for installations kept through that
-    // rotation; a new install id presenting the leaked key gets nothing.
-    const rotatedAway = presentedRevoked && keptThroughRotation(revocationOf(payload.lid), keptAt)
-    const newer = blocked || (presentedRevoked && !rotatedAway) ? null : newerKeyFor(subRef, payload.lid)
+    // After a rotation, a new install id presenting an earlier key gets nothing.
+    const allowed = !blocked && mayReceiveNewest(subRef, payload.lid, keptAt, presentedRevoked)
+    const newer = allowed ? newerKeyFor(subRef, payload.lid) : null
     const limit = installLimit(payload.tier)
     const level = sharingLevel(active, limit)
     if (active > limit) {

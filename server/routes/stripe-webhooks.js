@@ -4,7 +4,7 @@ import db from '../db.js';
 import logger from '../lib/logger.js';
 import { sendError } from '../lib/response-shapes.js';
 import { reportException } from '../lib/monitoring.js';
-import { issueLicenseForCheckout, resolveLicenseOrg, revokeSubscriptionLicenses } from '../lib/license-issuer.js';
+import { issueLicenseForCheckout, resolveLicenseOrg, revokeSubscriptionLicenses, supersedeOutrankingKeys, holdsKeyFor } from '../lib/license-issuer.js';
 
 // A claim this old belongs to a process that died mid-event. Processing
 // one event (Stripe API reads, licence signing, one e-mail) takes seconds.
@@ -56,20 +56,6 @@ function billingPeriodOf(sub) {
     const interval = sub?.items?.data?.[0]?.price?.recurring?.interval;
     if (interval === 'year') return 'yearly';
     return interval === 'month' ? 'monthly' : null;
-}
-
-/**
- * Whether the customer already holds a key for this plan and period. An
- * invoice for a change that alters neither (a coupon, a tax id) needs no new
- * key. The invoice's own key does not count: a retry must reach the issuer,
- * which finishes an interrupted delivery.
- */
-function hasKeyFor({ subscriptionId, tier, periodEnd, invoiceId }) {
-    return !!db.prepare(`
-        SELECT 1 AS held FROM issued_licenses
-        WHERE stripe_subscription_id = ? AND tier = ? AND revoked_at IS NULL AND stripe_session_id <> ?
-          AND julianday(period_end) >= julianday(?, 'unixepoch')
-    `).get(subscriptionId, tier, invoiceId, periodEnd);
 }
 
 /**
@@ -204,7 +190,10 @@ export async function applySubscriptionAction(stripe, subscriptionId, action) {
 }
 
 async function revokeKeysFor(subscriptionId, reason) {
-    const revoked = revokeSubscriptionLicenses(subscriptionId, reason);
+    await afterRevoking(subscriptionId, reason, revokeSubscriptionLicenses(subscriptionId, reason));
+}
+
+async function afterRevoking(subscriptionId, reason, revoked) {
     if (revoked > 0) {
         // Loaded on use: require-tier pulls in the licence store and config,
         // which this module otherwise has no reason to load at import time.
@@ -670,6 +659,17 @@ export async function stripeWebhookHandler(req, res) {
                         "SELECT user_id, billing_period FROM user_subscriptions WHERE stripe_subscription_id = ? AND status = 'incomplete'"
                     ).get(invoice.subscription);
 
+                    // Only the invoice that is owed settles it. A change of plan
+                    // before then produces a credit invoice that Stripe marks
+                    // paid at zero, with no money received; a later cycle can be
+                    // covered by that same credit.
+                    const settles = invoice.billing_reason === 'subscription_cycle' ? invoice.amount_paid > 0
+                        : invoice.billing_reason !== 'subscription_update';
+                    if (deferred && !settles) {
+                        logger.warn({ subscriptionId: invoice.subscription, invoiceId: invoice.id, reason: invoice.billing_reason }, 'stripe-webhook: invoice does not settle the first payment, nothing granted');
+                        break;
+                    }
+
                     // The 'incomplete' marker is this event's ONLY record that a
                     // licence is still owed. Clearing it before the key is issued
                     // meant a failed issuance (which 500s so Stripe retries) came
@@ -764,13 +764,13 @@ export async function stripeWebhookHandler(req, res) {
                                 billingPeriod: billingPeriodOf(sub) || plan.billingPeriod,
                                 periodEnd: sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end ?? null,
                             };
-                            if (hasKeyFor({ subscriptionId: invoice.subscription, tier: plan.tier, periodEnd: plan.periodEnd, invoiceId: invoice.id })) plan = null;
+                            if (holdsKeyFor(invoice.subscription, plan, invoice.id)) plan = null;
                         }
                         if (plan) {
                             const user = db.prepare('SELECT email FROM users WHERE id = ?').get(subRow.user_id);
                             const recipientEmail = invoice.customer_email || user?.email;
                             if (recipientEmail) {
-                                await issueLicenseForCheckout({
+                                const { licenseKey } = await issueLicenseForCheckout({
                                     userId: subRow.user_id,
                                     email: recipientEmail,
                                     tier: plan.tier,
@@ -788,6 +788,9 @@ export async function stripeWebhookHandler(req, res) {
                                     // session idempotency for initial issuance.
                                     stripeSessionId: invoice.id,
                                 });
+                                if (planChange && licenseKey) {
+                                    await afterRevoking(invoice.subscription, 'superseded', supersedeOutrankingKeys(invoice.subscription, invoice.id));
+                                }
                             } else {
                                 logger.warn({ subscriptionId: invoice.subscription, invoiceId: invoice.id }, 'stripe-webhook: no email for renewal license delivery');
                             }

@@ -84,7 +84,7 @@ function tierLabelOf(tier) {
 const LEAD = {
     new: (t) => ['Thank you for subscribing to the ', { strong: t }, ' plan. Your license key is:'],
     renewal: (t) => ['Your ', { strong: t }, ' plan renewed. Here is the key for the new period.'],
-    change: (t) => ['Your plan is now ', { strong: t }, '. Here is the key for it; it replaces the one you have.'],
+    change: (t) => ['Your plan is now ', { strong: t }, '. Here is the key for it. Replace the previous key wherever you pasted it or set it by hand: it may stop working.'],
     replacement: (t) => ['Your ', { strong: t }, ' key was replaced and the previous one no longer renews. Installations you chose to keep receive this key at their next daily check-in; anywhere else, paste it as below.'],
 }
 
@@ -394,7 +394,7 @@ export async function resendSubscriptionLicense(subscriptionId) {
 
 /** Keys of a subscription that still work: signed with a lid, not revoked, not expired. */
 export const LIVE_SUBSCRIPTION_KEYS_SQL = `
-    SELECT lid, org, tier, expires_at FROM issued_licenses
+    SELECT lid, org, tier, expires_at, period_end, billing_period, stripe_session_id FROM issued_licenses
     WHERE stripe_subscription_id = ? AND lid IS NOT NULL AND revoked_at IS NULL
       AND (expires_at IS NULL OR julianday(expires_at) > julianday('now'))`
 
@@ -410,7 +410,46 @@ export const LIVE_SUBSCRIPTION_KEYS_SQL = `
  * @returns {number} keys revoked
  */
 export function revokeSubscriptionLicenses(stripeSubscriptionId, reason) {
+    return revokeKeys(db.prepare(LIVE_SUBSCRIPTION_KEYS_SQL).all(stripeSubscriptionId), reason)
+}
+
+const TIER_RANK = { free: 0, pro: 1, enterprise: 2 }
+
+/**
+ * Whether the customer's live keys already match a plan: one for this tier
+ * and period, and none that grants more. An invoice for a change that alters
+ * neither (a coupon, a tax id) then needs no new key.
+ *
+ * The invoice's own key does not count: a retry must reach the issuer, which
+ * finishes an interrupted delivery.
+ */
+export function holdsKeyFor(stripeSubscriptionId, { tier, billingPeriod, periodEnd }, invoiceId) {
+    const rows = db.prepare(LIVE_SUBSCRIPTION_KEYS_SQL).all(stripeSubscriptionId).filter((row) => row.stripe_session_id !== invoiceId)
+    const daysPast = (row) => (Date.parse(row.period_end) / 1000 - periodEnd) / DAY
+    return rows.some((row) => row.tier === tier && row.billing_period === billingPeriod && Math.abs(daysPast(row)) < 1)
+        && !rows.some((row) => TIER_RANK[row.tier] > TIER_RANK[tier] || daysPast(row) >= 1)
+}
+
+/**
+ * After a change of plan, revoke the keys that grant more than the new one: a
+ * higher tier, or a later end. The rest of that period was credited back to
+ * the customer. Keys that grant the same or less stay valid, so an upgrade
+ * never switches off an install that has not picked its new key up yet.
+ *
+ * @param {string} stripeSubscriptionId
+ * @param {string} stripeSessionId  the row holding the key of the new plan
+ * @returns {number} keys revoked
+ */
+export function supersedeOutrankingKeys(stripeSubscriptionId, stripeSessionId) {
+    const current = db.prepare('SELECT lid, tier, expires_at FROM issued_licenses WHERE stripe_session_id = ?').get(stripeSessionId)
+    if (!current) return 0
+    const outranks = (row) => TIER_RANK[row.tier] > TIER_RANK[current.tier]
+        || Date.parse(row.expires_at) > Date.parse(current.expires_at) + DAY * 1000
     const rows = db.prepare(LIVE_SUBSCRIPTION_KEYS_SQL).all(stripeSubscriptionId)
+    return revokeKeys(rows.filter((row) => row.lid !== current.lid && outranks(row)), 'superseded')
+}
+
+function revokeKeys(rows, reason) {
     const mark = db.prepare(`
         UPDATE issued_licenses SET revoked_at = datetime('now'), revoke_reason = ? WHERE lid = ?
     `)

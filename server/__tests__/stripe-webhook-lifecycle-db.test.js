@@ -220,6 +220,22 @@ describe('a first payment that settles later', () => {
         expect(sendEmail).toHaveBeenCalledOnce()
     })
 
+    it('a credit invoice for a change of plan, paid at zero, grants nothing', async () => {
+        const zero = { subscription: 'sub_a', customer_email: 'buyer@example.com', amount_paid: 0 }
+        await deliver('invoice.paid', { id: 'in_credit', billing_reason: 'subscription_update', ...zero })
+        await deliver('invoice.paid', { id: 'in_cycle0', billing_reason: 'subscription_cycle', ...zero })
+        expect(row()).toMatchObject({ tier: 'free', status: 'incomplete' })
+        expect(keys('sub_a')).toHaveLength(0)
+        await deliver('invoice.paid', { id: 'in_cycle', billing_reason: 'subscription_cycle', ...zero, amount_paid: 1900 })
+        expect(row()).toMatchObject({ tier: 'pro', status: 'active' })
+        expect(keys('sub_a')).toHaveLength(1)
+    })
+
+    it('a free first period from a promotion code still delivers', async () => {
+        await deliver('invoice.paid', { id: 'in_free', subscription: 'sub_a', billing_reason: 'subscription_create', customer_email: 'buyer@example.com', amount_paid: 0 })
+        expect(row()).toMatchObject({ tier: 'pro', status: 'active' })
+    })
+
     it("ends without ever being paid: closed with our spelling, and free to check out", async () => {
         live.sub_a.status = 'canceled'
         await updated('sub_a')
@@ -252,6 +268,30 @@ describe('a change of plan', () => {
         live.sub_a = subscription({ tier: 'enterprise' })
         await paidUpdate('in_u')
         expect(claims(keys('sub_a').at(-1)).tier).toBe('enterprise')
+    })
+
+    it('an upgrade leaves the previous key working until the install picks the new one up', async () => {
+        live.sub_a = subscription({ tier: 'enterprise' })
+        await paidUpdate('in_u')
+        expect(keys('sub_a').map((k) => k.revoked_at)).toEqual([null, null])
+    })
+
+    it('Enterprise to Pro revokes the Enterprise key', async () => {
+        live.sub_a = subscription({ tier: 'enterprise' })
+        await paidUpdate('in_up')
+        live.sub_a = subscription()
+        await updated('sub_a')
+        await paidUpdate('in_down', [])
+        expect(keys('sub_a').map((k) => [k.tier, k.revoke_reason])).toEqual([['pro', null], ['enterprise', 'superseded'], ['pro', null]])
+    })
+
+    it('yearly to monthly replaces the key that ran for the year', async () => {
+        live.sub_a = subscription({ interval: 'year', end: NOW + 365 * 86400 })
+        await paidUpdate('in_y')
+        live.sub_a = subscription()
+        await paidUpdate('in_m')
+        expect(keys('sub_a').filter((k) => !k.revoked_at).every((k) => k.billing_period === 'monthly')).toBe(true)
+        expect(db.prepare("SELECT COUNT(*) AS n FROM revoked_licenses WHERE reason = 'superseded'").get().n).toBe(1)
     })
 
     it('takes the end from the subscription, not from the credit line of the old plan', async () => {
