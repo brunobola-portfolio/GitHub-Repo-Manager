@@ -1,4 +1,5 @@
 import { useId } from 'react'
+import { createPortal } from 'react-dom'
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useBodyScrollLock } from '../../hooks/useBodyScrollLock'
@@ -128,7 +129,10 @@ export function Modal({
         }
     }
 
-    return (
+    // Rendered under <body>: a modal opened inside <main> was trapped in its
+    // stacking context (`relative z-[1]`), so the header and the phone tab bar
+    // stayed on top of the dialog and could still be clicked.
+    return createPortal(
         <AnimatePresence>
             {isOpen && (
                 <>
@@ -260,7 +264,8 @@ export function Modal({
                     </motion.div>
                 </>
             )}
-        </AnimatePresence>
+        </AnimatePresence>,
+        document.body
     )
 }
 

@@ -82,7 +82,7 @@ describe('<ConnectionStatusPanel />', () => {
             />
         )
         expect(screen.getByText(/Connection failed/i)).toBeInTheDocument()
-        expect(screen.getByText(/HTTP 401/)).toBeInTheDocument()
+        expect(screen.getByRole('alert')).toHaveTextContent('HTTP 401: PAT recusado')
     })
 
     it('shows the pending-step copy on the validate step', () => {

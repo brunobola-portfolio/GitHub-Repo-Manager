@@ -42,7 +42,9 @@ export function CodeReviewSurface({
     const [activeIndex, setActiveIndex] = useState(initialActiveIndex)
     const [reviewed, setReviewedRaw] = useState(() => loadReviewed(storageKey))
     const [treeCollapsed, setTreeCollapsed] = useState(false)
-    const [rightCollapsed, setRightCollapsed] = useState(false)
+    // Below lg there is no room for the insights beside the diff: they start
+    // closed there, and opening them takes the diff's place.
+    const [rightCollapsed, setRightCollapsed] = useState(() => window.matchMedia?.('(max-width: 1023px)').matches ?? false)
     // Below the `md` breakpoint, the desktop left column is hidden and the
     // file tree is reachable via the toolbar's "Files" button as a
     // bottom sheet. State purely UI; no persistence.
@@ -163,7 +165,7 @@ export function CodeReviewSurface({
                     </div>
                 )}
 
-                <div className="flex-1 min-w-0 overflow-auto">
+                <div className={`flex-1 min-w-0 overflow-auto ${rightSlot && !rightCollapsed ? 'max-lg:hidden' : ''}`}>
                     {headerSlot}
                     {activeFile ? (
                         <div className="min-w-0">
@@ -199,7 +201,7 @@ export function CodeReviewSurface({
                 </div>
 
                 {rightSlot && !rightCollapsed && (
-                    <div data-testid="code-review-right" className="w-[280px] flex-shrink-0 border-l border-slate-200 dark:border-slate-700 overflow-y-auto bg-slate-50/40 dark:bg-slate-800/20 p-3">
+                    <div data-testid="code-review-right" className="flex-1 min-w-0 lg:flex-none lg:w-[280px] border-l border-slate-200 dark:border-slate-700 overflow-y-auto bg-slate-50/40 dark:bg-slate-800/20 p-3">
                         {rightSlot}
                     </div>
                 )}

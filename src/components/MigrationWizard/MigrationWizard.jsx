@@ -34,6 +34,22 @@ const STEP_META = {
   summary:      { title: 'Migration Complete',        subtitle: 'Review the results of your migration.' },
 }
 
+// The URL and GitHub flows stay on the progress step when the import ends, so
+// the panel title has to say how it ended.
+const IMPORT_OUTCOME_META = {
+  running:     { title: 'Import in progress', subtitle: 'You can close this window; the import keeps running.' },
+  failed:      { title: 'Import failed',      subtitle: 'Check the reason below, change the details and try again.' },
+  interrupted: { title: 'Import interrupted', subtitle: 'The server restarted while this import was running.' },
+  cancelled:   { title: 'Import cancelled',   subtitle: 'The import was stopped before it finished.' },
+  completed:   { title: 'Import complete',    subtitle: 'The repository is ready on GitHub.' },
+}
+
+function importOutcomeMeta({ jobStatus, batchJobs }) {
+  if (batchJobs?.length) return STEP_META.progress
+  const status = jobStatus?.status === 'complete' ? 'completed' : jobStatus?.status
+  return IMPORT_OUTCOME_META[status] || IMPORT_OUTCOME_META.running
+}
+
 const slideVariants = {
   enter: (direction) => ({ x: direction > 0 ? 80 : -80, opacity: 0 }),
   center: { x: 0, opacity: 1 },
@@ -79,6 +95,7 @@ export default function MigrationWizard({
     planId,
     importJobs,
     updateImportJobs,
+    clearImportJobs,
     resetWizard,
     isDirty,
   } = wizard
@@ -128,8 +145,11 @@ export default function MigrationWizard({
   // Close with dirty-state confirmation. React 19's compiler handles
   // memoization automatically; manual useCallback was tripping the
   // compiler's preserve-manual-memoization rule.
+  const isAzure = source.sourceType === 'azure'
   const handleClose = () => {
-    if (currentStep === 'summary') {
+    // A finished import, however it ended, has nothing left to lose.
+    const importEnded = currentStep === 'progress' && !isAzure && !importJobs.importing
+    if (currentStep === 'summary' || importEnded) {
       onClose()
       return
     }
@@ -178,9 +198,13 @@ export default function MigrationWizard({
     onClose,
     setDirection,
     nextStep,
+    handleEditAndRetry: () => {
+      clearImportJobs()
+      setDirection(-1)
+      goToStep('targetConfig')
+    },
   }
 
-  const isAzure = source.sourceType === 'azure'
   const wizardTitle = isAzure ? 'Migration Wizard' : 'Import Repository'
   const wizardIcon = isAzure ? Rocket : Download
   const disableEscape = currentStep === 'progress' || currentStep === 'summary'
@@ -236,7 +260,12 @@ export default function MigrationWizard({
 
   // Per-step status overrides + inline status hint derived from live import
   // jobs, so the sidebar mirrors what's happening in the main panel.
-  const { stepStates, currentStepStatusDetail } = useWizardStepStatus({ currentStep, importJobs })
+  const { stepStates, currentStepStatusDetail } = useWizardStepStatus({
+    currentStep,
+    importJobs: importJobs.batchJobs?.length
+      ? importJobs.batchJobs.map((job) => importJobs.batchStatuses?.[job.jobId] || { status: 'pending' })
+      : [importJobs.jobStatus].filter(Boolean),
+  })
 
   // Sidebar content
   const sidebar = showSidebar ? (
@@ -261,7 +290,7 @@ export default function MigrationWizard({
         onClose={handleClose}
         title={wizardTitle}
         icon={wizardIcon}
-        stepInfo={STEP_META[currentStep] || null}
+        stepInfo={(currentStep === 'progress' && !isAzure ? importOutcomeMeta(importJobs) : STEP_META[currentStep]) || null}
         sidebar={sidebar}
         footer={isProgressOrSummary || isFirstStep ? null : footer}
         disableEscape={disableEscape}

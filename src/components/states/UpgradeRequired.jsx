@@ -12,7 +12,7 @@ const TIER_COPY = {
     },
     enterprise: {
         eyebrow: 'Enterprise feature',
-        bg: 'bg-amber-500 dark:bg-amber-400',
+        bg: 'bg-amber-700',
         glow: '',
         ring: 'ring-amber-500/20 dark:ring-amber-400/20',
     },

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { EASE, DURATION } from '../ui/motion'
 import { Check, Zap, Crown } from 'lucide-react'
@@ -224,8 +224,21 @@ export function PricingPreview({ onSignIn }) {
       .catch(() => { /* offline, blocked or 404 on an old build: leave the labels alone */ })
     return () => { cancelled = true }
   }, [])
+
+  // The public site links to /pricing. A visitor with no session gets this
+  // page, not the in-app pricing view, so take them to the prices.
+  const sectionRef = useRef(null)
+  useEffect(() => {
+    const show = () => {
+      if (window.location.hash === '#/pricing') sectionRef.current?.scrollIntoView?.()
+    }
+    show()
+    window.addEventListener('hashchange', show)
+    return () => window.removeEventListener('hashchange', show)
+  }, [])
+
   return (
-    <section className="relative py-20 sm:py-28 px-4 overflow-hidden">
+    <section ref={sectionRef} id="pricing" className="relative scroll-mt-16 py-20 sm:py-28 px-4 overflow-hidden">
 
       {/* Background accent */}
       <div

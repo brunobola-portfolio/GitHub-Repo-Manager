@@ -111,7 +111,7 @@ async function cancelImportJob(jobId) {
   }
 }
 
-export default function SimpleProgressStep({ importJobs, onUpdate, source: _source }) {
+export default function SimpleProgressStep({ importJobs, onUpdate, onEditAndRetry }) {
   const abortRef = useRef(null)
   const intervalRef = useRef(null)
   const batchIntervalsRef = useRef({})
@@ -331,7 +331,12 @@ export default function SimpleProgressStep({ importJobs, onUpdate, source: _sour
         ? 'Import cancelled'
         : currentStatus === 'interrupted'
           ? 'Import was interrupted'
-          : 'Processing...'
+          : currentStatus === 'failed'
+            ? 'Import failed'
+            : 'Processing...'
+    // The last progress message of a failed job repeats its error, which has
+    // its own box below.
+    const statusLine = currentStatus === 'failed' ? defaultMessage : (message || defaultMessage)
 
     return (
       <div className="space-y-4">
@@ -342,7 +347,7 @@ export default function SimpleProgressStep({ importJobs, onUpdate, source: _sour
             ? 'Connection lost, retrying'
             : TERMINAL_STATUSES.has(currentStatus)
               ? `Import ${currentStatus}`
-              : message || defaultMessage}
+              : statusLine}
         </span>
 
         {connectionLost && (
@@ -392,7 +397,7 @@ export default function SimpleProgressStep({ importJobs, onUpdate, source: _sour
               <div className="flex items-center gap-3">
                 <StatusIcon status={currentStatus} />
                 <span className="text-sm text-slate-700 dark:text-slate-300 flex-1">
-                  {message || defaultMessage}
+                  {statusLine}
                 </span>
                 <StatusBadge status={currentStatus} />
               </div>
@@ -433,8 +438,17 @@ export default function SimpleProgressStep({ importJobs, onUpdate, source: _sour
                   animate={{ opacity: 1, y: 0 }}
                   className="p-3 rounded-xl bg-rose-50 dark:bg-rose-900/20 border border-rose-200 dark:border-rose-800"
                 >
-                  <p className="text-sm text-rose-700 dark:text-rose-300">{status.errorMessage}</p>
+                  <p className="text-sm text-rose-700 dark:text-rose-300 break-words">{status.errorMessage}</p>
                 </motion.div>
+              )}
+
+              {onEditAndRetry && ['failed', 'interrupted', 'cancelled'].includes(currentStatus) && (
+                <div className="flex justify-end">
+                  <Button variant="primary" size="md" onClick={onEditAndRetry}>
+                    <RotateCcw className="w-4 h-4" aria-hidden="true" />
+                    Edit and try again
+                  </Button>
+                </div>
               )}
 
               {/* Cancel control */}

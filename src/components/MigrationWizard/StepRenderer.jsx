@@ -58,6 +58,7 @@ export default function StepRenderer({ ctx }) {
     onClose,
     setDirection,
     nextStep,
+    handleEditAndRetry,
   } = ctx
 
   function renderStep() {
@@ -156,7 +157,7 @@ export default function StepRenderer({ ctx }) {
           <SimpleProgressStep
             importJobs={importJobs}
             onUpdate={updateImportJobs}
-            source={source}
+            onEditAndRetry={handleEditAndRetry}
           />
         )
       case 'summary':

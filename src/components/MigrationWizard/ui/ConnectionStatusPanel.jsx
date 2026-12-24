@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { CheckCircle2, XCircle, AlertTriangle, Circle, ChevronRight } from 'lucide-react'
 import { SpinnerIcon } from '../../ui/Spinner'
@@ -28,6 +29,13 @@ export default function ConnectionStatusPanel({
   projectsCount,
 }) {
   const provider = classifyProvider(host)
+
+  // The panel sits below the form, usually under the fold: a refused token
+  // changed nothing the user could see.
+  const panelRef = useRef(null)
+  useEffect(() => {
+    if (validationError && !validating) panelRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [validationError, validating])
 
   // Derive step states from the parent's primary fields. Order matters —
   // a later step is "pending" until all earlier steps have succeeded.
@@ -93,6 +101,7 @@ export default function ConnectionStatusPanel({
 
   return (
     <motion.div
+      ref={panelRef}
       initial={{ opacity: 0, y: -4 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: DURATION.standard }}
@@ -109,6 +118,7 @@ export default function ConnectionStatusPanel({
           </span>
         )}
       </div>
+      <p role="alert" className="sr-only">{validating ? '' : validationError}</p>
       <ol className="divide-y divide-slate-200/60 dark:divide-slate-700/50">
         {steps.map((step, idx) => (
           <StepRow key={step.key} step={step} index={idx + 1} />

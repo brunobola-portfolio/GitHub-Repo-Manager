@@ -24,7 +24,11 @@ export function ActivityChart({ activity = [], timeRange, loading }) {
         const days = timeRange === '7d' ? 7 : timeRange === '30d' ? 30 : 90
         const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
         const now = new Date()
-        const startDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000)
+        // Buckets are UTC days, so the labels are read in UTC too.
+        const dayLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+        // The window ends today: counting back from `days` ago left the current
+        // day, usually the one people look for, off the chart.
+        const startDate = new Date(now.getTime() - (days - 1) * 24 * 60 * 60 * 1000)
 
         const dailyData = {}
         for (let i = 0; i < days; i++) {
@@ -48,7 +52,7 @@ export function ActivityChart({ activity = [], timeRange, loading }) {
 
         return Object.entries(dailyData)
             .map(([date, data]) => ({
-                name: dayNames[new Date(date).getDay()],
+                name: days === 7 ? dayNames[new Date(date).getUTCDay()] : dayLabel.format(new Date(date)),
                 commits: data.commits,
                 pulls: data.pulls,
                 issues: data.issues
@@ -104,8 +108,8 @@ export function ActivityChart({ activity = [], timeRange, loading }) {
                         {chartReady && (
                         <LineChart width={measuredWidth} height={chartHeight} data={chartData}>
                             <CartesianGrid strokeDasharray="3 3" stroke="var(--ds-chart-grid)" opacity={0.1} vertical={false} />
-                            <XAxis dataKey="name" stroke="var(--ds-chart-axis)" fontSize={12} tickLine={false} axisLine={false} dy={10} />
-                            <YAxis stroke="var(--ds-chart-axis)" fontSize={12} tickLine={false} axisLine={false} dx={-10} />
+                            <XAxis dataKey="name" stroke="var(--ds-chart-axis)" fontSize={12} tickLine={false} axisLine={false} dy={10} minTickGap={timeRange === '7d' ? 5 : 24} />
+                            <YAxis stroke="var(--ds-chart-axis)" fontSize={12} tickLine={false} axisLine={false} dx={-10} allowDecimals={false} />
                             <Tooltip
                                 contentStyle={{
                                     backgroundColor: 'var(--ds-chart-tooltip-bg)',

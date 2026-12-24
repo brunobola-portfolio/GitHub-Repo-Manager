@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { AnimatePresence } from 'framer-motion'
+import { FocusOnMount } from '../ui/FocusOnMount'
 import { Card } from '../ui/Card'
 import { Button } from '../ui/Button'
 import { ConfirmModal } from '../ui/ConfirmModal'
@@ -146,9 +146,8 @@ export function PullRequestsTab({ api, onStartReview, onGenerateDescription }) {
     // Show detail panel when a PR is selected
     if (selectedPR) {
         return (
-            <AnimatePresence mode="wait">
+            <FocusOnMount key={selectedPR.number}>
                 <PRDetailPanel
-                    key={selectedPR.number}
                     pr={selectedPR}
                     api={api}
                     onClose={() => setSelectedPR(null)}
@@ -156,7 +155,7 @@ export function PullRequestsTab({ api, onStartReview, onGenerateDescription }) {
                     onStartReview={onStartReview}
                     onGenerateDescription={onGenerateDescription}
                 />
-            </AnimatePresence>
+            </FocusOnMount>
         )
     }
 

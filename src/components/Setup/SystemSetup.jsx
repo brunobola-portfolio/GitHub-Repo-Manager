@@ -49,7 +49,9 @@ export function SystemSetup({ onComplete }) {
     /* eslint-enable react-hooks/set-state-in-effect */
 
     return (
-        <div className="fixed inset-0 bg-slate-950 flex items-center justify-center z-[var(--ds-z-popover)] text-white overflow-hidden">
+        // Always dark, whatever the theme: `dark` makes the shared header and
+        // buttons inside pick the colours that go with this background.
+        <div className="dark fixed inset-0 bg-slate-950 flex items-center justify-center z-[var(--ds-z-popover)] text-white overflow-hidden">
             {/* Background Effects */}
             <div className="absolute top-[-20%] left-[-10%] w-[500px] h-[500px] bg-brand-600/20 rounded-full blur-[120px]" />
             <div className="absolute bottom-[-20%] right-[-10%] w-[500px] h-[500px] bg-brand-600/20 rounded-full blur-[120px]" />
@@ -150,7 +152,7 @@ function SetupStep({ label, icon: Icon, status }) {
                 )}
             </div>
             <div className="flex-1">
-                <span className={`font-medium transition-colors duration-[var(--ds-duration)] ${status === 'pending' ? 'text-slate-500' : 'text-white'
+                <span className={`font-medium transition-colors duration-[var(--ds-duration)] ${status === 'pending' ? 'text-slate-400' : 'text-white'
                     }`}>
                     {label}
                 </span>

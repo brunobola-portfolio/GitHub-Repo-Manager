@@ -61,5 +61,10 @@ export function parseAndSanitizeSvg(svg) {
     const root = doc.documentElement
     if (!root || root.nodeName === 'parsererror') return null
     sanitizeNode(root)
+    // Mermaid gives the drawing an image role but a name only when the diagram
+    // declares accTitle, which generated ones rarely do.
+    if (root.hasAttribute('role') && !root.hasAttribute('aria-label') && !root.hasAttribute('aria-labelledby')) {
+        root.setAttribute('aria-label', 'Diagram')
+    }
     return root
 }

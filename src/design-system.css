@@ -702,6 +702,13 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  /* Mermaid measures its boxes right after drawing them. Even a 0.01ms
+     transition is still running then, and the diagram came out cropped. */
+  svg[id*="mermaid"], svg[id*="mermaid"] *,
+  svg[id^="diagram-"], svg[id^="diagram-"] * {
+    transition: none !important;
+    animation: none !important;
+  }
 }
 
 /* ===== DIFFRENDERER (perf, unchanged) ===== */

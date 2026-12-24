@@ -21,6 +21,7 @@ import { MobileFileTreeSheet } from '../diff/MobileFileTreeSheet'
 import { KeyboardHelpOverlay } from './KeyboardHelpOverlay'
 import { useAIDeepReview } from '../../hooks/useAIDeepReview'
 import { ConfirmModal } from '../ui/ConfirmModal'
+import { FocusOnMount } from '../ui/FocusOnMount'
 import { PublishReviewModal } from './AIDeepReview/PublishReviewModal'
 
 // Shared identity for "this file has no synced comments". `?? []` allocated a
@@ -368,7 +369,7 @@ export function PRReviewView({ owner, repo, pullNumber, repoName, onBack }) {
   }
 
   return (
-    <div className="flex flex-col h-[100dvh] bg-white dark:bg-slate-950">
+    <FocusOnMount className="flex flex-col h-[100dvh] bg-white dark:bg-slate-950">
       <ReviewToolbar
         pr={state.pr}
         repoName={repoName}
@@ -588,6 +589,6 @@ export function PRReviewView({ owner, repo, pullNumber, repoName, onBack }) {
           changedFilesCount={state.files?.length ?? 0}
         />
       </MobileAIPanelDrawer>
-    </div>
+    </FocusOnMount>
   )
 }

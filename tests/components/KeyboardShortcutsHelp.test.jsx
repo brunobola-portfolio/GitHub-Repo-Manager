@@ -40,7 +40,7 @@ describe('KeyboardShortcutsHelp — unscoped (the global `?` dialog)', () => {
     })
 
     it('shows the g-then-key navigation chords as two separate key chips', () => {
-        const { container } = render(<KeyboardShortcutsHelp isOpen onClose={vi.fn()} shortcuts={getAllShortcuts()} />)
+        const { baseElement: container } = render(<KeyboardShortcutsHelp isOpen onClose={vi.fn()} shortcuts={getAllShortcuts()} />)
         expect(screen.getByRole('heading', { name: /navigation/i })).toBeInTheDocument()
         expect(screen.getByText('Go to Work Board')).toBeInTheDocument()
         // Two <Kbd> chips for a chord entry, not one "g+d"-style string.
@@ -49,7 +49,7 @@ describe('KeyboardShortcutsHelp — unscoped (the global `?` dialog)', () => {
     })
 
     it('renders every key through <Kbd> (aria-hidden pills) — no bare <kbd>', () => {
-        const { container } = render(<KeyboardShortcutsHelp isOpen onClose={vi.fn()} shortcuts={getAllShortcuts()} />)
+        const { baseElement: container } = render(<KeyboardShortcutsHelp isOpen onClose={vi.fn()} shortcuts={getAllShortcuts()} />)
         const kbds = container.querySelectorAll('kbd')
         expect(kbds.length).toBeGreaterThan(0)
         for (const el of kbds) expect(el).toHaveAttribute('aria-hidden', 'true')
@@ -58,7 +58,7 @@ describe('KeyboardShortcutsHelp — unscoped (the global `?` dialog)', () => {
 
 describe('KeyboardShortcutsHelp — scoped to a single surface', () => {
     it('flattens a single-group scope (wizard) without a redundant heading', () => {
-        const { container } = render(
+        const { baseElement: container } = render(
             <KeyboardShortcutsHelp isOpen onClose={vi.fn()} shortcuts={getAllShortcuts()} scope="wizard" title="Keyboard shortcuts" subtitle="Repo Select" />
         )
         expect(container.querySelectorAll('h3')).toHaveLength(0)

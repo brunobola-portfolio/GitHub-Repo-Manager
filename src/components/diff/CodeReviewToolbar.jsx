@@ -22,8 +22,8 @@ export function CodeReviewToolbar({
     rightSlotPresent, rightCollapsed, onToggleRight,
 }) {
     return (
-        <div className="flex items-center justify-between px-4 py-2 border-b border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 flex-shrink-0">
-            <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex flex-wrap items-center justify-between gap-y-2 px-4 py-2 border-b border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 flex-shrink-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                 <Tooltip label={treeCollapsed ? 'Show file tree' : 'Hide file tree'}>
                     <button
                         type="button"
@@ -56,7 +56,7 @@ export function CodeReviewToolbar({
                 </span>
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
                 <Tooltip label="Previous file">
                     <button type="button" onClick={onPrev} disabled={activeIndex === 0}
                         className="p-1 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 transition-colors ds-focus-ring"
