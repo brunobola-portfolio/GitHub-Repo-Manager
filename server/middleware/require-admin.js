@@ -29,6 +29,11 @@ export function requireAdmin(req, res, next) {
     if (!req.session?.userId) {
         return errorResponse(res, 401, 'Not authenticated');
     }
+    // An API key acts for its owner only within its scopes. Without this a
+    // read-only key of an operator could use every operator route.
+    if (req.apiKeyId && !req.scopes?.includes('admin')) {
+        return errorResponse(res, 403, 'This API key lacks the required "admin" scope', 'admin_only');
+    }
     const row = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(req.session.userId);
     if (!row?.is_admin) {
         return errorResponse(res, 403, 'Admin only', 'admin_only');

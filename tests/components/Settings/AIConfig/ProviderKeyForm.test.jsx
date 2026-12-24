@@ -163,6 +163,21 @@ describe('ProviderKeyForm — real backend (VITE_MOCK_MODE=false)', () => {
         expect(testCall).toBeDefined()
     })
 
+    it('leaves a saved key alone when the key field is blank', async () => {
+        fetchMock.mockResolvedValueOnce(mockResponse({ completionProvider: 'gemini', completionModel: 'm', hasCompletionKey: true })) // GET config
+        const { ProviderKeyForm } = await import('@/components/Settings/AIConfig/ProviderKeyForm')
+        await act(async () => { render(<ProviderKeyForm />) })
+        fetchMock.mockResolvedValue(mockResponse({ ok: true, token: 'test-csrf-token' }))
+
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: /test key/i })) })
+
+        const isSave = ([url, opts]) => url?.endsWith('/api/user/ai-config') && opts?.method === 'POST'
+        await waitFor(() => expect(fetchMock.mock.calls.some(isSave)).toBe(true))
+        // null would erase the saved key; absent leaves it alone.
+        const body = JSON.parse(fetchMock.mock.calls.find(isSave)[1].body)
+        expect(body).toEqual({ completionProvider: 'gemini', completionModel: 'm' })
+    })
+
     it('shows a failure card (never the success copy) when the probe reports ok:false', async () => {
         fetchMock.mockResolvedValueOnce(mockResponse({ completionProvider: null, hasCompletionKey: false })) // GET config
         const { ProviderKeyForm } = await import('@/components/Settings/AIConfig/ProviderKeyForm')

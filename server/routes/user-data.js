@@ -45,6 +45,7 @@
 import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import { requireBrowserSession } from '../middleware/api-key-auth.js';
+import { destroyUserSessions } from '../lib/user-sessions.js';
 import { auditLog } from '../lib/audit.js';
 import db from '../db.js';
 import logger from '../lib/logger.js';
@@ -343,7 +344,7 @@ router.get('/export', requireAuth, (req, res) => {
     }
 });
 
-router.delete('/', requireAuth, requireBrowserSession, (req, res) => {
+router.delete('/', requireAuth, requireBrowserSession, async (req, res) => {
     try {
         const userId = req.session.userId;
 
@@ -446,6 +447,14 @@ router.delete('/', requireAuth, requireBrowserSession, (req, res) => {
             logger.warn({ userId, skipped }, '[user-data] erasure skipped tables absent from schema');
         }
         logger.info({ userId }, '[user-data] Self-service erasure complete');
+
+        // Sign out the user's other browsers too: their sessions still hold the
+        // GitHub token. A failure is logged; the wipe has already succeeded.
+        try {
+            await destroyUserSessions(req.sessionStore, userId);
+        } catch (sessionsErr) {
+            logger.error({ err: sessionsErr, userId }, '[user-data] failed to end other sessions after erasure');
+        }
 
         // Destroy the session — user is now tombstoned. Respond only AFTER the
         // store settles so we don't return success while the session lingers; a

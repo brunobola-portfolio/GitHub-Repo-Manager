@@ -106,26 +106,18 @@ router.get('/azure/oauth/callback', async (req, res) => {
             }
         );
         const tokenData = await tokenRes.json();
-        if (tokenData.access_token) {
-            const encryptedToken = encryptCredentials({ token: tokenData.access_token });
-            // Regenerate session to prevent session fixation (matching GitHub OAuth flow)
-            req.session.regenerate((regenErr) => {
-                if (regenErr) {
-                    req.log?.error?.({ err: regenErr }, 'Failed to regenerate session after Azure OAuth');
-                    // Fall back to saving on the existing session
-                    req.session.azureToken = encryptedToken;
-                    req.session.azureTokenReady = true;
-                    req.session.save(() => {});
-                    return;
-                }
-                req.session.azureToken = encryptedToken;
-                req.session.azureTokenReady = true;
-                req.session.save((saveErr) => {
-                    if (saveErr) req.log?.error?.({ err: saveErr }, 'Failed to save Azure session');
-                });
-            });
-        }
-    } catch {
+        if (!tokenData.access_token) throw new Error('Azure returned no access token');
+        // Saved on the session that started the flow. This connects an account
+        // to a signed-in user; it is not a sign-in, so the session id stays. A
+        // regenerated session would drop the GitHub sign-in with it.
+        req.session.azureToken = encryptCredentials({ token: tokenData.access_token });
+        req.session.azureTokenReady = true;
+        await new Promise((resolve, reject) => {
+            req.session.save((err) => (err ? reject(err) : resolve()));
+        });
+    } catch (err) {
+        req.log?.error?.({ err }, 'Azure OAuth callback failed');
+        delete req.session.azureTokenReady;
         req.session.azureTokenError = true;
         return res.send(`<!DOCTYPE html>
 <html><head><title>Authentication Failed</title></head>

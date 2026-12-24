@@ -21,6 +21,7 @@ import * as issuesHandler from '../lib/github-events/issues.js';
 import * as issueCommentHandler from '../lib/github-events/issue_comment.js';
 import * as pushHandler from '../lib/github-events/push.js';
 import * as deploymentStatusHandler from '../lib/github-events/deployment_status.js';
+import { openIngestSecret } from '../lib/webhook-ingest-secret.js';
 import { upsertTrackedRepoFromWebhook } from '../lib/work-board-tracking.js';
 
 export const HANDLERS = {
@@ -49,11 +50,12 @@ export async function githubEventsWebhookHandler(req, res) {
         const tokenId = req.params?.tokenId;
         if (tokenId) {
             const tokenRow = db.prepare(
-                'SELECT user_id, secret FROM webhook_ingest_tokens WHERE id = ?'
+                'SELECT id, user_id, secret FROM webhook_ingest_tokens WHERE id = ?'
             ).get(tokenId);
             // Unknown token and bad signature answer identically: 401 with no
             // detail, so token ids cannot be probed apart from secrets.
-            if (!tokenRow || !verifyWebhookSignature(req.body, signature, tokenRow.secret)) {
+            const secret = tokenRow ? openIngestSecret(tokenRow) : null;
+            if (!secret || !verifyWebhookSignature(req.body, signature, secret)) {
                 return errorResponse(res, 401, 'Invalid webhook signature');
             }
             tokenUserId = tokenRow.user_id;

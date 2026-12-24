@@ -275,6 +275,13 @@ export function createSQLiteStore(session) {
             }
         }
 
+        /** Ids of the live sessions of one user (lib/user-sessions.js). */
+        userSessionIds(userId) {
+            return this.db.prepare(
+                "SELECT id FROM sessions WHERE json_extract(data, '$.userId') = ?"
+            ).all(userId).map((row) => row.id);
+        }
+
         // ----------------------------------------------------------------
         // Helpers
         // ----------------------------------------------------------------
