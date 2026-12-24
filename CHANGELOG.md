@@ -27,7 +27,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A team member can leave a team. Only owners and admins could.
 - Testing an AI key during onboarding with the key field left blank keeps the saved key instead of erasing it.
 - The daily Work Board snapshots behind the KPI trend are written again. They failed for every user because the queries were called without a tenant scope.
-
 - Upgrading a second time before the first payment has been confirmed is refused, instead of opening a second subscription.
 - A refund or a lost dispute on an earlier subscription is recognised after the customer has subscribed again, and revokes the keys that payment bought.
 - A customer whose first bank payment fails and then goes through gets the plan and the license key.
