@@ -151,10 +151,19 @@ async function subscriptionPeriodEnd(stripe, subscriptionId) {
     }
 }
 
-/** Whether a renewal or plan change of this subscription is still waiting for its money. */
-async function owesEarlierInvoice(stripe, subscriptionId) {
-    const { data } = await stripe.invoices.list({ subscription: subscriptionId, status: 'open', limit: 100 });
-    return data.some((inv) => inv.billing_reason === 'subscription_cycle' || inv.billing_reason === 'subscription_update');
+const UNSETTLED_STATUSES = new Set(['draft', 'open', 'uncollectible']);
+
+/**
+ * Whether the time this subscription is running on was never paid for: a
+ * renewal or plan change that is unsettled and whose period has not ended.
+ * Stripe credits only unused time, so an older debt has no part in it. The
+ * list comes newest first, which is where such an invoice is.
+ */
+async function runsOnUnpaidTime(stripe, subscriptionId) {
+    const { data } = await stripe.invoices.list({ subscription: subscriptionId, limit: 100 });
+    return data.some((inv) => UNSETTLED_STATUSES.has(inv.status)
+        && (inv.billing_reason === 'subscription_cycle' || inv.billing_reason === 'subscription_update')
+        && (invoicePeriodEnd(inv) ?? Infinity) * 1000 > Date.now());
 }
 
 /**
@@ -678,12 +687,12 @@ export async function stripeWebhookHandler(req, res) {
 
                     // Stripe credits the unused part of a period even when the
                     // invoice for that period was never paid, and marks what the
-                    // credit covers as paid. The key follows when the open
-                    // invoice is settled: that one arrives here as well.
+                    // credit covers as paid. The key follows when the owed
+                    // invoice is paid: that one arrives here as well.
                     const mayBeCredit = invoice.billing_reason === 'subscription_update'
                         || (invoice.billing_reason === 'subscription_cycle' && invoice.amount_paid === 0);
-                    if (mayBeCredit && await owesEarlierInvoice(stripe, invoice.subscription)) {
-                        logger.warn({ subscriptionId: invoice.subscription, invoiceId: invoice.id, reason: invoice.billing_reason }, 'stripe-webhook: an earlier invoice is still open, no licence issued');
+                    if (mayBeCredit && await runsOnUnpaidTime(stripe, invoice.subscription)) {
+                        logger.warn({ subscriptionId: invoice.subscription, invoiceId: invoice.id, reason: invoice.billing_reason }, 'stripe-webhook: the current period is not paid for, no licence issued');
                         break;
                     }
 
