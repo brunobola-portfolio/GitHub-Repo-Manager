@@ -397,6 +397,8 @@ export function useMigrationWizard({
     })
   }, [])
 
+  const clearImportJobs = useCallback(() => setImportJobs(INITIAL_IMPORT_JOBS), [])
+
   const resetWizard = useCallback(() => {
     setCurrentStepIndex(0)
     setSource(INITIAL_SOURCE)
@@ -477,6 +479,7 @@ export function useMigrationWizard({
     updateImportJobs,
 
     // Actions
+    clearImportJobs,
     resetWizard,
   }
 }

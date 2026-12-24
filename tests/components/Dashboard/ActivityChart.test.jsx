@@ -9,7 +9,7 @@
  * renders: any future placeholder that puts fabricated figures on screen has
  * to fail here too.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { ActivityChart } from '../../../src/components/Dashboard/ActivityChart.jsx'
 
@@ -76,5 +76,36 @@ describe('ActivityChart — with activity', () => {
     it('keeps the heading in both states so the card never disappears', () => {
         render(<ActivityChart activity={[]} timeRange="7d" loading={false} />)
         expect(screen.getByText('Activity Trends')).toBeInTheDocument()
+    })
+})
+
+describe('ActivityChart — the days it covers', () => {
+    afterEach(() => { vi.useRealTimers() })
+    const ticks = (container) => [...container.querySelectorAll('.recharts-cartesian-axis-tick-value')].map((n) => n.textContent)
+
+    it('ends on today and starts six days earlier', () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T22:00:00Z') })
+        const { container } = render(<ActivityChart activity={[{ type: 'PushEvent', created_at: '2026-12-24T09:00:00Z', payload: { commits: [{}, {}] } }]} timeRange="7d" loading={false} />)
+        expect(ticks(container).filter((t) => /^[A-Z]/.test(t))).toEqual(['Fri', 'Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu'])
+    })
+
+    it('counts what happened today', () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T22:00:00Z') })
+        const { container } = render(<ActivityChart activity={[{ type: 'PushEvent', created_at: '2026-12-24T09:00:00Z', payload: { commits: [{}, {}, {}] } }]} timeRange="7d" loading={false} />)
+        // Without today's bucket the axis would only reach the empty default.
+        expect(Math.max(...ticks(container).map(Number).filter((n) => !Number.isNaN(n)))).toBeGreaterThanOrEqual(3)
+    })
+
+    it('labels a month with dates, because weekday names repeat', () => {
+        vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T22:00:00Z') })
+        const { container } = render(<ActivityChart activity={[{ type: 'PushEvent', created_at: '2026-12-24T09:00:00Z', payload: { commits: [{}] } }]} timeRange="30d" loading={false} />)
+        const labels = ticks(container).filter((t) => /^[A-Z]/.test(t))
+        expect(labels.at(-1)).toBe('Dec 24')
+        expect(new Set(labels).size).toBe(labels.length)
+    })
+
+    it('never shows half a commit on the axis', () => {
+        const { container } = render(<ActivityChart activity={[{ type: 'PushEvent', created_at: new Date().toISOString(), payload: { commits: [{}] } }]} timeRange="7d" loading={false} />)
+        expect(ticks(container).filter((t) => t.includes('.'))).toEqual([])
     })
 })

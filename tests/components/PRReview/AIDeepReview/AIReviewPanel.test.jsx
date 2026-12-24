@@ -153,3 +153,10 @@ describe('AIReviewPanel — re-run (↻) feedback when a draft already exists', 
         }
     });
 });
+
+describe('AIReviewPanel — re-run button', () => {
+    it('has a name, not just an arrow character', () => {
+        render(<AIReviewPanel draft={{ walkthrough: { summary: 's', files: [] }, comments: [] }} loading={false} error={null} onGenerate={vi.fn()} onPublish={vi.fn()} />);
+        expect(screen.getByText('↻').closest('button')).toHaveAttribute('aria-label', 'Re-run review');
+    });
+});

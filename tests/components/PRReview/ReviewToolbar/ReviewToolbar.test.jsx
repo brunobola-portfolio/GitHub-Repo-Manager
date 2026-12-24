@@ -98,3 +98,21 @@ describe('ReviewToolbar — mobile files button', () => {
     expect(screen.queryByRole('button', { name: /open files list/i })).toBeNull()
   })
 })
+
+describe('ReviewToolbar — risk badges on a phone', () => {
+  it('hides the badges below lg with a class the row cannot override', () => {
+    // The badge row sets `inline-flex` itself. A plain `hidden` lost to it, and
+    // the badges pushed the review button 232px off a 390px screen.
+    const { container } = render(
+      <ReviewToolbar
+        pr={{ number: 1, title: 'Old PR', state: 'open', body: '', updated_at: '2020-01-01T00:00:00Z', created_at: '2020-01-01T00:00:00Z' }}
+        viewMode="unified"
+        onToggleViewMode={vi.fn()}
+        onBack={vi.fn()}
+        onSubmitReview={vi.fn()}
+      />,
+    )
+    const row = container.querySelector('.ds-eyebrow').parentElement
+    expect(row.className).toMatch(/(^|\s)max-lg:hidden(\s|$)/)
+  })
+})

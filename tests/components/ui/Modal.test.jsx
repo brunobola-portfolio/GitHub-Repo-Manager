@@ -30,7 +30,7 @@ describe('Modal — base', () => {
   })
 
   it('applies size="2xl" viewport-aware max-width class', () => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="Hi" size="2xl">x</Modal>
     )
     // Wide tiers use a viewport-clamped max-width so big monitors don't leave
@@ -39,14 +39,14 @@ describe('Modal — base', () => {
   })
 
   it('applies size="3xl" viewport-aware max-width class', () => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="Hi" size="3xl">x</Modal>
     )
     expect(container.querySelector('[role="dialog"]').className).toMatch(/max-w-\[min\(92vw,1440px\)\]/)
   })
 
   it('size="full" applies a near-full-viewport width class for diff-viewer use', () => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="Hi" size="full">x</Modal>
     )
     const dialog = container.querySelector('[role="dialog"]')
@@ -115,7 +115,7 @@ describe('Modal — staggerChildren and iconGradient', () => {
   afterEach(() => { cleanup(); document.body.style.overflow = '' })
 
   it('wraps body in stagger container when staggerChildren=true', () => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="Hi" staggerChildren>
         <div data-testid="child">x</div>
       </Modal>
@@ -124,7 +124,7 @@ describe('Modal — staggerChildren and iconGradient', () => {
   })
 
   it('does not add stagger wrapper by default', () => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="Hi">x</Modal>
     )
     expect(container.querySelector('[data-stagger-root="true"]')).toBeNull()
@@ -132,7 +132,7 @@ describe('Modal — staggerChildren and iconGradient', () => {
 
   it('renders icon tile with the brand tint when iconGradient=primary', () => {
     const Icon = () => <svg data-testid="icon" />
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="Hi" icon={Icon} iconGradient="primary">x</Modal>
     )
     const iconTile = container.querySelector('[data-icon-tile="true"]')
@@ -156,7 +156,7 @@ describe('Modal — semantic variants', () => {
     ['info',    /bg-brand-(100|500\/15)/],
     ['success', /bg-emerald-(100|500\/15)/],
   ])('renders %s variant with the matching soft-tinted icon tile', (variant, pattern) => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="X" icon={Icon} variant={variant}>x</Modal>
     )
     const iconTile = container.querySelector('[data-icon-tile="true"]')
@@ -167,7 +167,7 @@ describe('Modal — semantic variants', () => {
   it('iconGradient="none" falls through to the variant tile (variant wins)', () => {
     // ConfirmModal sets iconGradient="none" so the danger variant's red tile
     // shows through. Guards against accidental "none = neutral slate" reading.
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="X" icon={Icon} variant="danger" iconGradient="none">x</Modal>
     )
     const iconTile = container.querySelector('[data-icon-tile="true"]')
@@ -175,7 +175,7 @@ describe('Modal — semantic variants', () => {
   })
 
   it('iconGradient="primary" overrides a danger variant (affordance wins over semantic)', () => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="X" icon={Icon} variant="danger" iconGradient="primary">x</Modal>
     )
     const iconTile = container.querySelector('[data-icon-tile="true"]')
@@ -184,7 +184,7 @@ describe('Modal — semantic variants', () => {
   })
 
   it('default variant + iconGradient="none" renders the neutral slate tile', () => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="X" icon={Icon} variant="default" iconGradient="none">x</Modal>
     )
     const iconTile = container.querySelector('[data-icon-tile="true"]')
@@ -192,7 +192,7 @@ describe('Modal — semantic variants', () => {
   })
 
   it('unknown variant string falls back to the default neutral tile', () => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="X" icon={Icon} variant="bogus">x</Modal>
     )
     const iconTile = container.querySelector('[data-icon-tile="true"]')
@@ -217,7 +217,7 @@ describe('Modal — interactions', () => {
 
   it('fires onClose when the backdrop is clicked (default)', () => {
     const onClose = vi.fn()
-    const { container } = render(<Modal isOpen={true} onClose={onClose} title="Hi">x</Modal>)
+    const { baseElement: container } = render(<Modal isOpen={true} onClose={onClose} title="Hi">x</Modal>)
     const backdrop = container.querySelector('[data-modal-backdrop="true"]')
     fireEvent.click(backdrop)
     expect(onClose).toHaveBeenCalledTimes(1)
@@ -225,7 +225,7 @@ describe('Modal — interactions', () => {
 
   it('does NOT fire onClose on backdrop click when closeOnBackdrop=false', () => {
     const onClose = vi.fn()
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={onClose} title="Hi" closeOnBackdrop={false}>x</Modal>
     )
     const backdrop = container.querySelector('[data-modal-backdrop="true"]')
@@ -251,7 +251,7 @@ describe('Modal — interactions', () => {
   })
 
   it('forwards isBusy to aria-busy on the body region', () => {
-    const { container } = render(<Modal isOpen={true} onClose={() => {}} title="Hi" isBusy>body</Modal>)
+    const { baseElement: container } = render(<Modal isOpen={true} onClose={() => {}} title="Hi" isBusy>body</Modal>)
     // Body is the only descendant with role attributes — narrow via the
     // ds-modal-body class the body div carries.
     const body = container.querySelector('.ds-modal-body')
@@ -260,7 +260,7 @@ describe('Modal — interactions', () => {
   })
 
   it('omits aria-busy when isBusy is falsy', () => {
-    const { container } = render(<Modal isOpen={true} onClose={() => {}} title="Hi">body</Modal>)
+    const { baseElement: container } = render(<Modal isOpen={true} onClose={() => {}} title="Hi">body</Modal>)
     const body = container.querySelector('.ds-modal-body')
     expect(body.getAttribute('aria-busy')).toBeNull()
   })
@@ -270,7 +270,7 @@ describe('Modal — title edge cases', () => {
   afterEach(() => { cleanup(); document.body.style.overflow = '' })
 
   it('renders the h2 with the title id for a non-empty string title', () => {
-    const { container } = render(<Modal isOpen={true} onClose={() => {}} title="Hello">x</Modal>)
+    const { baseElement: container } = render(<Modal isOpen={true} onClose={() => {}} title="Hello">x</Modal>)
     const dialog = container.querySelector('[role="dialog"]')
     const labelledBy = dialog.getAttribute('aria-labelledby')
     expect(labelledBy).toBeTruthy()
@@ -283,14 +283,14 @@ describe('Modal — title edge cases', () => {
   it('skips the h2 AND aria-labelledby when title is empty string', () => {
     // Previously an empty title rendered an empty <h2> that aria-labelledby
     // still pointed at — screen readers announced "" as the dialog label.
-    const { container } = render(<Modal isOpen={true} onClose={() => {}} title="">x</Modal>)
+    const { baseElement: container } = render(<Modal isOpen={true} onClose={() => {}} title="">x</Modal>)
     const dialog = container.querySelector('[role="dialog"]')
     expect(dialog.getAttribute('aria-labelledby')).toBeNull()
     expect(container.querySelector('h2')).toBeNull()
   })
 
   it('skips the h2 AND aria-labelledby when title is whitespace only', () => {
-    const { container } = render(<Modal isOpen={true} onClose={() => {}} title="   ">x</Modal>)
+    const { baseElement: container } = render(<Modal isOpen={true} onClose={() => {}} title="   ">x</Modal>)
     const dialog = container.querySelector('[role="dialog"]')
     expect(dialog.getAttribute('aria-labelledby')).toBeNull()
     expect(container.querySelector('h2')).toBeNull()
@@ -300,7 +300,7 @@ describe('Modal — title edge cases', () => {
     // ReactNode titles let callers compose their own a11y label; Modal does
     // not assume it knows the text content.
     const node = <span data-testid="custom-title">Custom heading</span>
-    const { container } = render(<Modal isOpen={true} onClose={() => {}} title={node}>x</Modal>)
+    const { baseElement: container } = render(<Modal isOpen={true} onClose={() => {}} title={node}>x</Modal>)
     const dialog = container.querySelector('[role="dialog"]')
     expect(dialog.getAttribute('aria-labelledby')).toBeNull()
     expect(screen.getByTestId('custom-title')).toBeInTheDocument()
@@ -362,7 +362,7 @@ describe('Modal — mobileVariant', () => {
   afterEach(() => { cleanup(); document.body.style.overflow = '' })
 
   it('applies sheet classes when mobileVariant=sheet', () => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="Hi" mobileVariant="sheet">x</Modal>
     )
     const backdrop = container.querySelector('[data-modal-backdrop="true"]')
@@ -375,7 +375,7 @@ describe('Modal — mobileVariant', () => {
   })
 
   it('applies centered classes when mobileVariant=centered', () => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="Hi" mobileVariant="centered">x</Modal>
     )
     const backdrop = container.querySelector('[data-modal-backdrop="true"]')
@@ -384,10 +384,25 @@ describe('Modal — mobileVariant', () => {
   })
 
   it('defaults to sheet on mobile', () => {
-    const { container } = render(
+    const { baseElement: container } = render(
       <Modal isOpen={true} onClose={() => {}} title="Hi">x</Modal>
     )
     const backdrop = container.querySelector('[data-modal-backdrop="true"]')
     expect(backdrop.className).toMatch(/items-end/)
+  })
+})
+
+describe('Modal — where it is drawn', () => {
+  afterEach(() => { cleanup(); document.body.style.overflow = '' })
+
+  it('renders outside the element that opened it, so no ancestor stacking context can cover it', () => {
+    const { container } = render(
+      <main className="relative z-[1]">
+        <Modal isOpen={true} onClose={() => {}} title="Hi">x</Modal>
+      </main>
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(container.contains(dialog)).toBe(false)
+    expect(document.body.contains(dialog)).toBe(true)
   })
 })

@@ -87,3 +87,18 @@ describe('CodeReviewToolbar — expand/collapse all', () => {
         }
     })
 })
+
+describe('CodeReviewToolbar — narrow screens', () => {
+    it('wraps every row instead of pushing controls off the screen', () => {
+        const { container } = render(<CodeReviewToolbar {...BASE_PROPS} />)
+        const bar = container.firstChild
+        for (const row of [bar, ...bar.children]) expect(row.className).toMatch(/\bflex-wrap\b/)
+    })
+
+    it('says "1 file changed" for a single file', () => {
+        const { container, rerender } = render(<CodeReviewToolbar {...BASE_PROPS} filesCount={1} />)
+        expect(container.textContent).toContain('1 file changed')
+        rerender(<CodeReviewToolbar {...BASE_PROPS} filesCount={3} />)
+        expect(container.textContent).toContain('3 files changed')
+    })
+})

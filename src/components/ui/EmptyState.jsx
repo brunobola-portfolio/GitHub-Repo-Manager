@@ -79,7 +79,7 @@ export function EmptyState({
       {/* Description */}
       <motion.p
         variants={listItem}
-        className="text-sm text-[color:var(--ds-fg-muted)] max-w-md mb-6"
+        className="text-sm text-slate-500 dark:text-slate-400 max-w-md mb-6"
       >
         {description}
       </motion.p>

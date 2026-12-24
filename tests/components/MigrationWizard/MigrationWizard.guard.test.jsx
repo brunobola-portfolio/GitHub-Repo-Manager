@@ -39,6 +39,7 @@ function makeWizard(over = {}) {
     planId: null,
     importJobs: [],
     updateImportJobs: vi.fn(),
+    clearImportJobs: vi.fn(),
     resetWizard: vi.fn(),
     isDirty: false,
     ...over,
@@ -59,9 +60,10 @@ vi.mock('@/utils/api', async (orig) => ({ ...(await orig()), getCsrfToken: vi.fn
 // button forwards onClose so handleClose is reachable even on steps that
 // render no footer (progress/summary).
 vi.mock('@/components/ui/WizardPanel', () => ({
-  WizardPanel: ({ children, footer, sidebar, title, onClose }) => (
+  WizardPanel: ({ children, footer, sidebar, title, stepInfo, onClose }) => (
     <div>
       <span>{title}</span>
+      <span data-testid="wp-step">{stepInfo?.title}</span>
       <button type="button" data-testid="wp-close" onClick={onClose}>close</button>
       <div data-testid="wp-sidebar">{sidebar}</div>
       {children}
@@ -87,7 +89,11 @@ vi.mock('@/components/MigrationWizard/steps/WikiStep', () => ({ default: () => <
 vi.mock('@/components/MigrationWizard/steps/AIReviewStep', () => ({ default: () => <div data-testid="step-aiReview" /> }))
 vi.mock('@/components/MigrationWizard/steps/ScheduleStep', () => ({ default: () => <div data-testid="step-schedule" /> }))
 vi.mock('@/components/MigrationWizard/steps/ProgressStep', () => ({ default: () => <div data-testid="step-progress" /> }))
-vi.mock('@/components/MigrationWizard/steps/SimpleProgressStep', () => ({ default: () => <div data-testid="step-simpleProgress" /> }))
+vi.mock('@/components/MigrationWizard/steps/SimpleProgressStep', () => ({ default: ({ onEditAndRetry }) => (
+  <div data-testid="step-simpleProgress">
+    <button type="button" onClick={onEditAndRetry}>edit and retry</button>
+  </div>
+) }))
 vi.mock('@/components/MigrationWizard/steps/SummaryStep', () => ({ default: () => <div data-testid="step-summary" /> }))
 vi.mock('@/components/MigrationWizard/BreadcrumbNav', () => ({ default: () => <div data-testid="breadcrumb" /> }))
 
@@ -299,5 +305,48 @@ describe('MigrationWizard guard — extraction safety net', () => {
       ),
     )
     expect(h.toast.error).toHaveBeenCalled()
+  })
+})
+
+describe('MigrationWizard — how a URL or GitHub import ended', () => {
+  const at = (importJobs, over = {}) => {
+    h.wizard = makeWizard({ steps: ['sourceType', 'urlInput', 'targetConfig', 'progress'], currentStep: 'progress', currentStepIndex: 3, source: { sourceType: 'url' }, isDirty: true, importJobs, ...over })
+  }
+
+  it.each([
+    ['running', 'Import in progress'],
+    ['failed', 'Import failed'],
+    ['interrupted', 'Import interrupted'],
+    ['cancelled', 'Import cancelled'],
+    ['completed', 'Import complete'],
+    ['complete', 'Import complete'],
+  ])('titles a %s import "%s"', (status, title) => {
+    at({ jobId: 1, importing: status === 'running', jobStatus: { status } })
+    render(<MigrationWizard onClose={vi.fn()} />)
+    expect(screen.getByTestId('wp-step')).toHaveTextContent(title)
+  })
+
+  it('closes a finished import without asking', () => {
+    const onClose = vi.fn()
+    at({ jobId: 1, importing: false, jobStatus: { status: 'failed' } })
+    render(<MigrationWizard onClose={onClose} />)
+    fireEvent.click(screen.getByTestId('wp-close'))
+    expect(onClose).toHaveBeenCalled()
+  })
+
+  it('still asks while the import is running', () => {
+    const onClose = vi.fn()
+    at({ jobId: 1, importing: true, jobStatus: { status: 'running' } })
+    render(<MigrationWizard onClose={onClose} />)
+    fireEvent.click(screen.getByTestId('wp-close'))
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('goes back to the details with the failed job cleared', async () => {
+    at({ jobId: 1, importing: false, jobStatus: { status: 'failed' } })
+    render(<MigrationWizard onClose={vi.fn()} />)
+    fireEvent.click(await screen.findByText('edit and retry'))
+    expect(h.wizard.clearImportJobs).toHaveBeenCalled()
+    expect(h.wizard.goToStep).toHaveBeenCalledWith('targetConfig')
   })
 })

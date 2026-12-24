@@ -42,7 +42,7 @@ export default function TargetConfigStep({ source, onChange, orgs, importJobs: _
           const data = await apiCall(`${API_BASE}/import/check-duplicates`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ repos: [name], targetOwner: source.targetOrg || '' }),
+            body: JSON.stringify({ repos: [name], targetOwner: source.targetOrg || undefined }),
           }, { maxRetries: 0 })
           setNameStatus(data.duplicates ? (data.duplicates[name] ? 'conflict' : 'clear') : 'idle')
         } catch {

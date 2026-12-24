@@ -182,7 +182,7 @@ export function AIReviewPanel({
 
     return (
         <div className="flex flex-col h-full min-h-0 border-l border-slate-200 dark:border-slate-800">
-            <div className="flex items-center border-b border-slate-200 dark:border-slate-800 text-xs">
+            <div className="flex flex-wrap items-center border-b border-slate-200 dark:border-slate-800 text-xs">
                 <button
                     type="button"
                     onClick={() => setTab('walkthrough')}
@@ -231,6 +231,7 @@ export function AIReviewPanel({
                         onClick={() => onGenerate(activePresetKey).catch(() => {})}
                         disabled={loading}
                         title="Re-run review"
+                        aria-label="Re-run review"
                         className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-50 ds-focus-ring rounded"
                     >
                         {loading ? <Spinner size="xs" tone="primary" label="Re-running review" /> : '↻'}

@@ -332,7 +332,7 @@ function CliAlternative({ cmd }) {
     <details className="group">
       <summary className="cursor-pointer text-xs text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 inline-flex items-center gap-1.5">
         <Terminal className="w-3.5 h-3.5" />
-        Alternativa por CLI (<code className="ds-text-meta">az devops</code>)
+        CLI alternative (<code className="ds-text-meta">az devops</code>)
       </summary>
       <div className="mt-2 flex items-stretch gap-1">
         <code className="flex-1 ds-text-meta font-mono px-2 py-1.5 rounded-lg bg-slate-900 text-slate-200 overflow-x-auto whitespace-nowrap">

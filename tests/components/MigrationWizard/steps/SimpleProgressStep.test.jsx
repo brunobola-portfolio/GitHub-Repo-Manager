@@ -367,3 +367,27 @@ describe('SimpleProgressStep — cancel + honest status rendering', () => {
     })
   })
 })
+
+describe('SimpleProgressStep — after a failure', () => {
+  const failed = { jobId: 42, importing: false, jobStatus: { status: 'failed', progressPct: 100, progressMessage: 'Repository not found', errorMessage: 'Repository not found' } }
+
+  it('says why once', () => {
+    render(<SimpleProgressStep importJobs={failed} onUpdate={() => {}} />)
+    expect(screen.getAllByText('Repository not found')).toHaveLength(1)
+    expect(screen.getAllByText('Import failed').length).toBeGreaterThan(0)
+  })
+
+  it.each(['failed', 'interrupted', 'cancelled'])('offers a way back when the import %s', async (status) => {
+    const onEditAndRetry = vi.fn()
+    render(<SimpleProgressStep importJobs={{ ...failed, jobStatus: { status } }} onUpdate={() => {}} onEditAndRetry={onEditAndRetry} />)
+    await userEvent.click(screen.getByRole('button', { name: /edit and try again/i }))
+    expect(onEditAndRetry).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not offer it while the import runs or once it is done', () => {
+    const { rerender } = render(<SimpleProgressStep importJobs={{ jobId: 42, importing: true, jobStatus: { status: 'running' } }} onUpdate={() => {}} onEditAndRetry={() => {}} />)
+    expect(screen.queryByRole('button', { name: /edit and try again/i })).toBeNull()
+    rerender(<SimpleProgressStep importJobs={{ jobId: 42, importing: false, jobStatus: { status: 'completed' } }} onUpdate={() => {}} onEditAndRetry={() => {}} />)
+    expect(screen.queryByRole('button', { name: /edit and try again/i })).toBeNull()
+  })
+})

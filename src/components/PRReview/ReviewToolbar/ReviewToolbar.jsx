@@ -147,8 +147,10 @@ export function ReviewToolbar({ pr, repoName, repoFullName, viewMode, onToggleVi
       {/* PR-level risk pills (stale, no reviewers, breaking-change keywords,
           ...) — free, instant heuristic signals surfaced here so reviewers
           get PR-wide context before any AI call fires. Hidden below lg to
-          keep the toolbar from overflowing on narrow viewports. */}
-      {pr && <PRRiskBadges pr={pr} max={3} className="hidden lg:inline-flex shrink-0" />}
+          keep the toolbar from overflowing on narrow viewports. `max-lg:`
+          because the row sets inline-flex itself, which beats a plain
+          `hidden`. */}
+      {pr && <PRRiskBadges pr={pr} max={3} className="max-lg:hidden shrink-0" />}
 
       {/* Tracked chip */}
       {repoFullName && (

@@ -66,7 +66,7 @@ describe('CompareDiffModal', () => {
             }
             return { data: { content: b64('{"name": "x"}') } }
         })
-        const { container } = render(<CompareDiffModal {...baseProps} />)
+        const { baseElement: container } = render(<CompareDiffModal {...baseProps} />)
 
         // Content lives inside <pre>; assert via container.textContent so
         // substring matching works regardless of how React splits text nodes.
