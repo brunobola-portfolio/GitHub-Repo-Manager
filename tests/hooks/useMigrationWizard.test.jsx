@@ -10,6 +10,19 @@ describe('useMigrationWizard', () => {
     try { window.sessionStorage.clear() } catch { /* happy-dom always has it */ }
   })
 
+  it('resumes a draft on the step the user left, but never inside an import', () => {
+    const first = renderHook(() => useMigrationWizard())
+    act(() => first.result.current.updateSource({ sourceType: 'github' }))
+    act(() => first.result.current.nextStep())
+    act(() => first.result.current.updateSource({ githubSourceUrl: 'https://github.com/acme/api', targetName: 'api' }))
+    act(() => first.result.current.nextStep())
+    expect(renderHook(() => useMigrationWizard()).result.current.currentStep).toBe('targetConfig')
+
+    act(() => first.result.current.nextStep())
+    expect(first.result.current.currentStep).toBe('progress')
+    expect(renderHook(() => useMigrationWizard()).result.current.currentStep).toBe('sourceType')
+  })
+
   it('starts at source step', () => {
     const { result } = renderHook(() => useMigrationWizard())
     expect(result.current.currentStep).toBe('sourceType')

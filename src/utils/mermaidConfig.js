@@ -10,7 +10,8 @@
 // flowchart label disappears, and securityLevel is pinned so a Mermaid major
 // cannot flip it silently.
 
-const FONT = 'var(--ds-font-sans, ui-sans-serif, system-ui, sans-serif)'
+// Same stack as --ds-font-sans. Mermaid 13 drops a theme value holding var().
+const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif'
 
 // Entity attribute rows. Mermaid 11+ reads rowOdd/rowEven, not the older
 // attributeBackgroundColor* pair, so without these the dark theme drew light

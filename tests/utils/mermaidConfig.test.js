@@ -12,6 +12,15 @@ describe('mermaidInitConfig', () => {
         }
     })
 
+    it('gives mermaid a font it accepts: a value holding var() is dropped', async () => {
+        const { default: mermaid } = await import('mermaid')
+        for (const theme of ['dark', 'default']) {
+            mermaid.initialize(mermaidInitConfig(theme))
+            const { svg } = await mermaid.render('font-check', 'graph TD; A-->B')
+            expect(svg).toContain('Segoe UI')
+        }
+    })
+
     it('uses the base theme with explicit variables instead of the stock purple themes', () => {
         const light = mermaidInitConfig('default')
         const dark = mermaidInitConfig('dark')

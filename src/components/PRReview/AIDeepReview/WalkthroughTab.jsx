@@ -41,7 +41,7 @@ export function WalkthroughTab({ walkthrough }) {
             const id = `mermaid-${Math.random().toString(36).slice(2)}`;
             mermaid.render(id, src).then(({ svg }) => {
                 if (cancelled || !mermaidRef.current) return;
-                // Defence in depth on top of mermaid's own DOMPurify pass:
+                // Defence in depth on top of mermaid's own cleaning:
                 // strip <script>/<foreignObject>/event-handler attributes and
                 // adopt the resulting Node directly, so we never hand a
                 // string back to the HTML parser via innerHTML.

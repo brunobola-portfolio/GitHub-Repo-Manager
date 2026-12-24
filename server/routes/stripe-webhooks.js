@@ -151,6 +151,12 @@ async function subscriptionPeriodEnd(stripe, subscriptionId) {
     }
 }
 
+/** Whether a renewal or plan change of this subscription is still waiting for its money. */
+async function owesEarlierInvoice(stripe, subscriptionId) {
+    const { data } = await stripe.invoices.list({ subscription: subscriptionId, status: 'open', limit: 100 });
+    return data.some((inv) => inv.billing_reason === 'subscription_cycle' || inv.billing_reason === 'subscription_update');
+}
+
 /**
  * What happens to the Stripe subscription when money comes back.
  *
@@ -667,6 +673,17 @@ export async function stripeWebhookHandler(req, res) {
                         : invoice.billing_reason !== 'subscription_update';
                     if (deferred && !settles) {
                         logger.warn({ subscriptionId: invoice.subscription, invoiceId: invoice.id, reason: invoice.billing_reason }, 'stripe-webhook: invoice does not settle the first payment, nothing granted');
+                        break;
+                    }
+
+                    // Stripe credits the unused part of a period even when the
+                    // invoice for that period was never paid, and marks what the
+                    // credit covers as paid. The key follows when the open
+                    // invoice is settled: that one arrives here as well.
+                    const mayBeCredit = invoice.billing_reason === 'subscription_update'
+                        || (invoice.billing_reason === 'subscription_cycle' && invoice.amount_paid === 0);
+                    if (mayBeCredit && await owesEarlierInvoice(stripe, invoice.subscription)) {
+                        logger.warn({ subscriptionId: invoice.subscription, invoiceId: invoice.id, reason: invoice.billing_reason }, 'stripe-webhook: an earlier invoice is still open, no licence issued');
                         break;
                     }
 
