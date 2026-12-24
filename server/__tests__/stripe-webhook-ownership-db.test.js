@@ -60,6 +60,7 @@ const stripe = {
     },
     subscriptions: {
         retrieve: vi.fn(async (id) => ({ id, status: 'active', items: { data: [{ current_period_end: 1_800_000_000 }] } })),
+        list: vi.fn(async () => ({ data: [] })),
         cancel: vi.fn(async () => ({})),
         update: vi.fn(async () => ({})),
     },

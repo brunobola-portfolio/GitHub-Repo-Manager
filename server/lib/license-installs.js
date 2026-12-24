@@ -74,6 +74,13 @@ export function subscriptionRefFor(lid) {
     return row?.stripe_subscription_id || `lid:${lid}`
 }
 
+// The replacement issued by the subscription's latest rotation, and when the
+// rotation happened. No row when the key was never rotated.
+const LAST_ROTATION_SQL = `
+    SELECT MAX(id) AS id, MAX(issued_at) AS at FROM issued_licenses
+    WHERE stripe_subscription_id = @subRef AND stripe_session_id LIKE 'rotation:%'
+    HAVING MAX(id) IS NOT NULL`
+
 const ACTIVE = "julianday(last_seen) >= julianday('now') - @days"
 
 /**
@@ -166,8 +173,9 @@ export function listInstalls(subRef) {
                substr(li.machine_hash, 1, 12) AS machine, li.first_seen, li.last_seen,
                li.blocked_at, li.blocked_reason,
                julianday(li.last_seen) >= julianday('now') - @days AS active,
-               (i.revoke_reason = 'rotated' AND (li.rotation_kept_at IS NULL OR li.rotation_kept_at < i.revoked_at)) AS awaiting_trust
+               (i.id < r.id AND (li.rotation_kept_at IS NULL OR li.rotation_kept_at < r.at)) AS awaiting_trust
         FROM license_installs li LEFT JOIN issued_licenses i ON i.lid = li.lid
+        LEFT JOIN (${LAST_ROTATION_SQL}) r ON 1 = 1
         WHERE li.sub_ref = @subRef ORDER BY li.last_seen DESC
     `).all({ subRef, days: ACTIVE_DAYS }).map(({ awaiting_trust: awaiting, ...r }) => ({
         ...r,
@@ -287,19 +295,25 @@ export function newerKeyFor(subRef, presentedLid) {
     return { key: row.license_key, lid: row.lid }
 }
 
-/** Why and when an issued key was revoked, or null when it was not. */
-export function revocationOf(lid) {
-    const row = db.prepare('SELECT revoke_reason, revoked_at FROM issued_licenses WHERE lid = ? AND revoked_at IS NOT NULL').get(lid)
-    return row ? { reason: row.revoke_reason, at: row.revoked_at } : null
-}
-
 /**
- * Whether an installation presenting a rotated key gets its replacement: only
- * when the operator kept it through that rotation (or vouched for it later).
- * Both timestamps come from SQLite's datetime('now'), so they compare as text.
+ * Whether an installation presenting this key may be handed the newest one.
+ *
+ * After a rotation, every key issued before it is suspect, not only the one
+ * that was live: last month's key, already expired, belongs to the same leak.
+ * Only an installation the operator kept through the rotation (or vouched for
+ * later) gets the replacement. Both timestamps come from SQLite's
+ * datetime('now'), so they compare as text.
+ *
+ * A key revoked because the plan changed is replaced like any renewal. One
+ * revoked for a refund, a dispute or by hand is never replaced.
  */
-export function keptThroughRotation(revocation, keptAt) {
-    return revocation?.reason === 'rotated' && Boolean(keptAt) && keptAt >= revocation.at
+export function mayReceiveNewest(subRef, lid, keptAt, isRevoked) {
+    const presented = db.prepare('SELECT id, revoke_reason FROM issued_licenses WHERE lid = ?').get(lid)
+    if (!presented) return !isRevoked
+    if (isRevoked && presented.revoke_reason !== 'rotated' && presented.revoke_reason !== 'superseded') return false
+    const rotation = db.prepare(LAST_ROTATION_SQL).get({ subRef })
+    if (!rotation || presented.id >= rotation.id) return true
+    return Boolean(keptAt) && keptAt >= rotation.at
 }
 
 /** Revoked key ids of the subscription (or of the standalone key). */

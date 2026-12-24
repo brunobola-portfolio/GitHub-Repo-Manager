@@ -129,12 +129,12 @@ function scan() {
 // list when a site is fixed; never add to it for a NEW site (fix the new
 // site instead — put the slug in `code`, the sentence in `error`).
 const ALLOWLIST = new Set([
-    'server/routes/billing.js:205',           // 'subscription_exists'
-    'server/routes/billing.js:219',           // 'subscription_on_hold'
-    'server/routes/license.js:101',           // 'license_revoked'
-    'server/routes/license.js:278',           // 'env_license_set'
-    'server/routes/license.js:301',           // 'admin_required_multi_user'
-    'server/routes/license.js:306',           // 'admin_only'
+    'server/routes/billing.js:224',           // 'subscription_exists'
+    'server/routes/billing.js:231',           // 'subscription_on_hold'
+    'server/routes/license.js:100',           // 'license_revoked'
+    'server/routes/license.js:276',           // 'env_license_set'
+    'server/routes/license.js:299',           // 'admin_required_multi_user'
+    'server/routes/license.js:304',           // 'admin_only'
     'server/routes/migration.js:233',         // 'upgrade_required'
     'server/routes/user-ai-config.js:130',    // 'endpoint_not_allowed'
 ]);

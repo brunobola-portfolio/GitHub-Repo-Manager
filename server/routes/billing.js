@@ -5,6 +5,7 @@ import { getStripe, isStripeEnabled } from '../lib/stripe.js';
 import { config } from '../config.js';
 import { z } from 'zod';
 import logger from '../lib/logger.js';
+import { sendError } from '../lib/response-shapes.js';
 
 const router = Router();
 
@@ -22,6 +23,11 @@ const ACTIVE_SUB_STATUSES = new Set(['active', 'trialing', 'past_due', 'incomple
 // sets 'cancelled', frees a user to check out again.
 const HELD_SUB_STATUSES = new Set(['refunded', 'disputed']);
 
+// Stripe statuses of a subscription that bills, or will bill again. Not
+// 'incomplete': a declined card leaves one behind for a day, and the buyer
+// must be able to try again.
+const LIVE_STRIPE_STATUSES = new Set(['active', 'trialing', 'past_due', 'unpaid', 'paused']);
+
 async function subscriptionHasEnded(stripe, subscriptionId) {
     try {
         const live = await stripe.subscriptions.retrieve(subscriptionId);
@@ -30,6 +36,11 @@ async function subscriptionHasEnded(stripe, subscriptionId) {
         if (err?.code === 'resource_missing') return true;
         throw err;
     }
+}
+
+async function hasLiveSubscription(stripe, customerId) {
+    const { data } = await stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 100 });
+    return data.some((s) => LIVE_STRIPE_STATUSES.has(s.status));
 }
 
 async function customerExists(stripe, customerId) {
@@ -201,18 +212,19 @@ router.post('/checkout', requireAuth, requireStripe, async (req, res) => {
         // overwrites stripe_subscription_id — orphaning the first one, which
         // keeps billing forever with nothing in our DB pointing at it. Plan
         // changes belong in the billing portal, which prorates properly.
+        // Stripe is asked first: a row left open by a lost or late webhook, for
+        // a subscription that has ended, would refuse this customer for good.
+        const rowIsOpen = ACTIVE_SUB_STATUSES.has(sub?.status) || HELD_SUB_STATUSES.has(sub?.status);
+        if (sub?.stripe_subscription_id && rowIsOpen && await subscriptionHasEnded(stripe, sub.stripe_subscription_id)) {
+            db.prepare(`UPDATE user_subscriptions SET tier = 'free', status = 'cancelled', updated_at = datetime('now') WHERE user_id = ?`).run(userId);
+            sub = { ...sub, status: 'cancelled' };
+        }
+
         if (sub?.stripe_subscription_id && ACTIVE_SUB_STATUSES.has(sub.status)) {
             return res.status(409).json({
                 error: 'subscription_exists',
                 message: 'You already have an active subscription. Use the billing portal to change your plan.',
             });
-        }
-
-        // Rows held before the webhook learned to lift a hold on an ended
-        // subscription stay held forever, so ask Stripe before refusing.
-        if (sub?.stripe_subscription_id && HELD_SUB_STATUSES.has(sub.status) && await subscriptionHasEnded(stripe, sub.stripe_subscription_id)) {
-            db.prepare(`UPDATE user_subscriptions SET status = 'cancelled', updated_at = datetime('now') WHERE user_id = ?`).run(userId);
-            sub = { ...sub, status: 'cancelled' };
         }
 
         if (sub?.stripe_subscription_id && HELD_SUB_STATUSES.has(sub.status)) {
@@ -268,6 +280,15 @@ router.post('/checkout', requireAuth, requireStripe, async (req, res) => {
             }
         } catch (err) {
             logger.warn({ err, userId }, 'Could not expire earlier open checkout sessions');
+        }
+
+        // After the expiry above, so a session that was paid at that very
+        // moment shows up here. Our own row only knows a subscription once the
+        // webhook has run; until then a second payment would open a second one
+        // and the webhook's upsert would lose track of the first.
+        if (await hasLiveSubscription(stripe, customerId)) {
+            logger.warn({ userId, customerId }, 'Checkout refused: the customer already has a live subscription in Stripe');
+            return sendError(res, 409, 'This account already has a subscription. If you have just paid, wait a minute and reload this page. If your plan still does not show, contact support. Do not pay again.', { code: 'subscription_pending' });
         }
 
         // `app` must equal STRIPE_APP_TAG in stripe-webhooks.js: the webhook

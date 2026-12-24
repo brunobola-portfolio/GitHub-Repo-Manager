@@ -166,10 +166,10 @@ describe('admin licences API', () => {
 
         // Then, at check-in: the kept installation is handed the new key; the
         // unkept one and a fresh install id presenting the old key are not.
-        const { recordCheckin: again, revocationOf, keptThroughRotation, newerKeyFor } = await import('../lib/license-installs.js');
+        const { recordCheckin: again, mayReceiveNewest, newerKeyFor } = await import('../lib/license-installs.js');
         const handed = (installId, machine) => {
             const r = again({ subRef: 'sub_rot', lid: old.lid, installId, machine });
-            return !r.blocked && keptThroughRotation(revocationOf(old.lid), r.keptAt) ? newerKeyFor('sub_rot', old.lid)?.lid : null;
+            return !r.blocked && mayReceiveNewest('sub_rot', old.lid, r.keptAt, true) ? newerKeyFor('sub_rot', old.lid)?.lid : null;
         };
         expect(handed(uuid(1), MACHINE_A)).toBe(fresh.lid);
         expect(handed(uuid(2), MACHINE_B)).toBeNull();

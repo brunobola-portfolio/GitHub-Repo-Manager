@@ -436,7 +436,7 @@ describe('revokeSubscriptionLicenses', () => {
         const revoke = makeStmt()
         const mark = makeStmt()
         setupDb([
-            [/SELECT lid, org, tier, expires_at FROM issued_licenses/, select],
+            [/SELECT lid, org, tier, expires_at/, select],
             [/INSERT INTO revoked_licenses/, revoke],
             [/UPDATE issued_licenses SET revoked_at/, mark],
         ])

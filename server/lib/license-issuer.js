@@ -84,30 +84,33 @@ function tierLabelOf(tier) {
 const LEAD = {
     new: (t) => ['Thank you for subscribing to the ', { strong: t }, ' plan. Your license key is:'],
     renewal: (t) => ['Your ', { strong: t }, ' plan renewed. Here is the key for the new period.'],
+    change: (t) => ['Your plan is now ', { strong: t }, '. Here is the key for it. Replace the previous key wherever you pasted it or set it by hand: it may stop working.'],
     replacement: (t) => ['Your ', { strong: t }, ' key was replaced and the previous one no longer renews. Installations you chose to keep receive this key at their next daily check-in; anywhere else, paste it as below.'],
 }
 
 const PREHEADER = {
     new: (t) => `Your ${t} key, and whether you need to paste it anywhere.`,
     renewal: (t) => `Your ${t} plan renewed. Here is the key for the new period.`,
+    change: (t) => `Your plan is now ${t}. Here is the key for it.`,
     replacement: (t) => `Your ${t} key was replaced. Here is the new one.`,
 }
 
-function variantOf({ renewal, replacement }) {
+function variantOf({ renewal, replacement, planChange }) {
     if (replacement) return 'replacement'
+    if (planChange) return 'change'
     return renewal ? 'renewal' : 'new'
 }
 
-export function buildLicenseEmail({ tier, licenseKey, expiresAt, billingPeriod, renewal, replacement }) {
+export function buildLicenseEmail({ tier, licenseKey, expiresAt, billingPeriod, renewal, replacement, planChange }) {
     const tierLabel = tierLabelOf(tier)
-    const variant = variantOf({ renewal, replacement })
+    const variant = variantOf({ renewal, replacement, planChange })
     const facts = [{ label: 'Plan', value: `${tierLabel}, billed ${billingPeriod === 'yearly' ? 'yearly' : 'monthly'}` }]
     if (expiresAt) facts.push({ label: 'Valid until', value: { strong: formatDate(expiresAt) } })
     return renderEmail({
-        subject: licenseSubject(tier, { renewal, replacement }),
+        subject: licenseSubject(tier, { renewal, replacement, planChange }),
         preheader: PREHEADER[variant](tierLabel),
         eyebrow: `${tierLabel} plan`,
-        heading: `${{ new: 'Your', renewal: 'Your renewed', replacement: 'Your replacement' }[variant]} GitHub Repo Manager license key`,
+        heading: `${{ new: 'Your', renewal: 'Your renewed', change: 'Your new', replacement: 'Your replacement' }[variant]} GitHub Repo Manager license key`,
         blocks: [
             { p: LEAD[variant](tierLabel) },
             { secret: licenseKey },
@@ -125,8 +128,8 @@ export function buildLicenseEmail({ tier, licenseKey, expiresAt, billingPeriod, 
     })
 }
 
-function licenseSubject(tier, { renewal = false, replacement = false } = {}) {
-    const word = { new: '', renewal: 'renewed ', replacement: 'replacement ' }[variantOf({ renewal, replacement })]
+function licenseSubject(tier, { renewal = false, replacement = false, planChange = false } = {}) {
+    const word = { new: '', renewal: 'renewed ', change: 'new ', replacement: 'replacement ' }[variantOf({ renewal, replacement, planChange })]
     return `Your ${word}GitHub Repo Manager license — ${tier} plan`
 }
 
@@ -137,7 +140,7 @@ function unixOf(iso) {
 
 /**
  * Dead-letter handler for licence emails. The queue row holds only
- * `{ kind, stripeSessionId, tier, months, renewal, replacement }`; the key is read back
+ * `{ kind, stripeSessionId, tier, months, renewal, replacement, planChange }`; the key is read back
  * from `issued_licenses` — the one place it is meant to live — when the
  * worker sends, and a delivered retry records itself there like a first-try
  * success.
@@ -157,6 +160,7 @@ export const licenseEmailDeadLetterHandler = {
             billingPeriod: row.billing_period || (context.months >= 12 ? 'yearly' : 'monthly'),
             renewal: context.renewal === true,
             replacement: context.replacement === true,
+            planChange: context.planChange === true,
         }
         return {
             subject: licenseSubject(tier, view),
@@ -177,13 +181,49 @@ function markEmailDelivered(stripeSessionId) {
     `).run(stripeSessionId)
 }
 
-function lidOf(licenseKey) {
+function claimOf(licenseKey, name) {
     try {
-        const lid = decodeJwt(licenseKey.slice(LICENSE_PREFIX.length)).lid
-        return typeof lid === 'string' ? lid : null
+        const value = decodeJwt(licenseKey.slice(LICENSE_PREFIX.length))[name]
+        return typeof value === 'string' ? value : null
     } catch {
         return null
     }
+}
+
+const lidOf = (licenseKey) => claimOf(licenseKey, 'lid')
+
+/** Whether the email worker already holds this key's message and will send it. */
+function isEmailQueued(stripeSessionId) {
+    return !!db.prepare(`
+        SELECT 1 AS queued FROM email_dead_letter
+        WHERE resolved_at IS NULL AND json_extract(context_json, '$.stripeSessionId') = ?
+    `).get(stripeSessionId)
+}
+
+/** Send a stored key and record the delivery. Never throws: the key is safe in the database. */
+async function emailLicense({ email, message, context }) {
+    const { stripeSessionId } = context
+    try {
+        const result = await sendEmail({
+            to: email,
+            ...message,
+            stream: 'licences',
+            // The body is the key: queue the reference, never the secret.
+            deadLetter: 'rebuild',
+            context: { kind: LICENSE_EMAIL_KIND, ...context },
+            // One logical message per checkout session, so a webhook redelivery
+            // racing a timed-out first send cannot mail the key twice.
+            idempotencyKey: `license-${stripeSessionId}`,
+        })
+        if (result.ok) {
+            markEmailDelivered(stripeSessionId)
+            return true
+        }
+        logger.warn({ stripeSessionId, error: result.error }, 'license-issuer: email delivery failed; license persisted with email_delivered=0')
+    } catch (err) {
+        logger.error({ err, stripeSessionId }, 'license-issuer: unexpected error during email send')
+    }
+    return false
 }
 
 /**
@@ -191,7 +231,9 @@ function lidOf(licenseKey) {
  * AND email it to the recipient. Called from the Stripe webhook.
  *
  * Idempotent per stripe_session_id: if a row already exists for this
- * session, the existing license key is returned without sending another email.
+ * session, its key is returned. It is emailed again only when the first
+ * attempt never delivered it and no retry is queued: the process stopped
+ * between saving the key and sending it, and nothing else would send it.
  *
  * Throws when signing or persisting fails, so the webhook answers 5xx and
  * Stripe retries: returning null used to answer 200 for a paid key that did
@@ -208,6 +250,7 @@ function lidOf(licenseKey) {
  * @param {'monthly'|'yearly'} [opts.billingPeriod]
  * @param {string|null} [opts.org]
  * @param {boolean} [opts.renewal=false]
+ * @param {boolean} [opts.planChange=false]
  * @param {string} opts.stripeSubscriptionId
  * @param {string} opts.stripeSessionId — checkout session id, or invoice id for a renewal
  * @returns {Promise<{ licenseKey: string|null, emailDelivered: boolean }>}
@@ -222,18 +265,25 @@ export async function issueLicenseForCheckout(opts) {
         periodEnd = null,
         org = null,
         renewal = false,
+        planChange = false,
         stripeSubscriptionId,
         stripeSessionId,
     } = opts
     const billingPeriod = opts.billingPeriod || (months >= 12 ? 'yearly' : 'monthly')
 
-    // Idempotency: return existing record for this session without re-emailing.
+    const context = { stripeSessionId, tier, months, renewal, ...(planChange ? { planChange } : {}) }
+
     const existing = db.prepare(
-        'SELECT license_key, email_delivered FROM issued_licenses WHERE stripe_session_id = ?'
+        'SELECT license_key, email_delivered, revoked_at FROM issued_licenses WHERE stripe_session_id = ?'
     ).get(stripeSessionId)
 
     if (existing) {
         logger.info({ stripeSessionId }, 'license-issuer: license already issued for this session (idempotent return)')
+        const owed = existing.email_delivered !== 1 && !existing.revoked_at
+        if (owed && isEmailDeliveryConfigured() && !isEmailQueued(stripeSessionId)) {
+            const message = licenseEmailDeadLetterHandler.rebuild(context)
+            return { licenseKey: existing.license_key, emailDelivered: await emailLicense({ email, message, context }) }
+        }
         return {
             licenseKey: existing.license_key,
             emailDelivered: existing.email_delivered === 1,
@@ -290,7 +340,6 @@ export async function issueLicenseForCheckout(opts) {
     // owner their key back. Leaving the row undelivered is the honest state:
     // with EMAIL_PROVIDER=resend it goes out for real, and until then the log
     // says a key is owed.
-    let emailDelivered = false
     if (!isEmailDeliveryConfigured()) {
         logger.warn(
             { stripeSessionId, userId, tier },
@@ -298,32 +347,11 @@ export async function issueLicenseForCheckout(opts) {
         )
         return { licenseKey, emailDelivered: false, emailConfigured: false }
     }
-    const view = { tier, licenseKey, expiresAt: expiresAtUnix, billingPeriod, renewal }
-    try {
-        const result = await sendEmail({
-            to: email,
-            subject: licenseSubject(tier, { renewal }),
-            ...buildLicenseEmail(view),
-            stream: 'licences',
-            // The body is the key: queue the reference, never the secret.
-            deadLetter: 'rebuild',
-            context: { kind: LICENSE_EMAIL_KIND, stripeSessionId, tier, months, renewal },
-            // One logical message per checkout session, so a webhook redelivery
-            // racing a timed-out first send cannot mail the key twice.
-            idempotencyKey: `license-${stripeSessionId}`,
-        })
-
-        if (result.ok) {
-            emailDelivered = true
-            markEmailDelivered(stripeSessionId)
-        } else {
-            logger.warn({ stripeSessionId, error: result.error }, 'license-issuer: email delivery failed; license persisted with email_delivered=0')
-        }
-    } catch (err) {
-        logger.error({ err, stripeSessionId }, 'license-issuer: unexpected error during email send')
+    const message = {
+        subject: licenseSubject(tier, { renewal, planChange }),
+        ...buildLicenseEmail({ tier, licenseKey, expiresAt: expiresAtUnix, billingPeriod, renewal, planChange }),
     }
-
-    return { licenseKey, emailDelivered }
+    return { licenseKey, emailDelivered: await emailLicense({ email, message, context }) }
 }
 
 /**
@@ -336,19 +364,22 @@ export async function issueLicenseForCheckout(opts) {
  */
 export async function resendSubscriptionLicense(subscriptionId) {
     const row = db.prepare(`
-        SELECT i.stripe_session_id, i.user_id, u.email
+        SELECT i.stripe_session_id, i.user_id, i.license_key, u.email
         FROM issued_licenses i LEFT JOIN users u ON u.id = i.user_id
         WHERE i.stripe_subscription_id = ? AND i.revoked_at IS NULL
           AND (i.expires_at IS NULL OR julianday(i.expires_at) > julianday('now'))
         ORDER BY julianday(i.expires_at) DESC, i.id DESC LIMIT 1
     `).get(subscriptionId)
     if (!row) return { emailDelivered: false, reason: 'no_live_key' }
-    if (!row.email) return { emailDelivered: false, reason: 'no_address' }
+    // The address is signed into the key. A GitHub account can keep its email
+    // private, so the account often has none.
+    const to = row.email || claimOf(row.license_key, 'email')
+    if (!to) return { emailDelivered: false, reason: 'no_address' }
     if (!isEmailDeliveryConfigured()) return { emailDelivered: false, reason: 'email_not_configured' }
     const message = licenseEmailDeadLetterHandler.rebuild({ stripeSessionId: row.stripe_session_id })
     if (!message) return { emailDelivered: false, reason: 'no_live_key' }
     const result = await sendEmail({
-        to: row.email,
+        to,
         ...message,
         stream: 'licences',
         deadLetter: 'rebuild',
@@ -363,7 +394,7 @@ export async function resendSubscriptionLicense(subscriptionId) {
 
 /** Keys of a subscription that still work: signed with a lid, not revoked, not expired. */
 export const LIVE_SUBSCRIPTION_KEYS_SQL = `
-    SELECT lid, org, tier, expires_at FROM issued_licenses
+    SELECT lid, org, tier, expires_at, period_end, billing_period, stripe_session_id FROM issued_licenses
     WHERE stripe_subscription_id = ? AND lid IS NOT NULL AND revoked_at IS NULL
       AND (expires_at IS NULL OR julianday(expires_at) > julianday('now'))`
 
@@ -379,7 +410,46 @@ export const LIVE_SUBSCRIPTION_KEYS_SQL = `
  * @returns {number} keys revoked
  */
 export function revokeSubscriptionLicenses(stripeSubscriptionId, reason) {
+    return revokeKeys(db.prepare(LIVE_SUBSCRIPTION_KEYS_SQL).all(stripeSubscriptionId), reason)
+}
+
+const TIER_RANK = { free: 0, pro: 1, enterprise: 2 }
+
+/**
+ * Whether the customer's live keys already match a plan: one for this tier
+ * and period, and none that grants more. An invoice for a change that alters
+ * neither (a coupon, a tax id) then needs no new key.
+ *
+ * The invoice's own key does not count: a retry must reach the issuer, which
+ * finishes an interrupted delivery.
+ */
+export function holdsKeyFor(stripeSubscriptionId, { tier, billingPeriod, periodEnd }, invoiceId) {
+    const rows = db.prepare(LIVE_SUBSCRIPTION_KEYS_SQL).all(stripeSubscriptionId).filter((row) => row.stripe_session_id !== invoiceId)
+    const daysPast = (row) => (Date.parse(row.period_end) / 1000 - periodEnd) / DAY
+    return rows.some((row) => row.tier === tier && row.billing_period === billingPeriod && Math.abs(daysPast(row)) < 1)
+        && !rows.some((row) => TIER_RANK[row.tier] > TIER_RANK[tier] || daysPast(row) >= 1)
+}
+
+/**
+ * After a change of plan, revoke the keys that grant more than the new one: a
+ * higher tier, or a later end. The rest of that period was credited back to
+ * the customer. Keys that grant the same or less stay valid, so an upgrade
+ * never switches off an install that has not picked its new key up yet.
+ *
+ * @param {string} stripeSubscriptionId
+ * @param {string} stripeSessionId  the row holding the key of the new plan
+ * @returns {number} keys revoked
+ */
+export function supersedeOutrankingKeys(stripeSubscriptionId, stripeSessionId) {
+    const current = db.prepare('SELECT lid, tier, expires_at FROM issued_licenses WHERE stripe_session_id = ?').get(stripeSessionId)
+    if (!current) return 0
+    const outranks = (row) => TIER_RANK[row.tier] > TIER_RANK[current.tier]
+        || Date.parse(row.expires_at) > Date.parse(current.expires_at) + DAY * 1000
     const rows = db.prepare(LIVE_SUBSCRIPTION_KEYS_SQL).all(stripeSubscriptionId)
+    return revokeKeys(rows.filter((row) => row.lid !== current.lid && outranks(row)), 'superseded')
+}
+
+function revokeKeys(rows, reason) {
     const mark = db.prepare(`
         UPDATE issued_licenses SET revoked_at = datetime('now'), revoke_reason = ? WHERE lid = ?
     `)

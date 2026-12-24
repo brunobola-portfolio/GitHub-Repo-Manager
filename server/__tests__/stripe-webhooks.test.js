@@ -1254,7 +1254,7 @@ describe('stripeWebhookHandler', () => {
                 expect(res.statusCode).toBe(200)
             }
             expect(statusWrites).toHaveLength(2)
-            for (const sql of statusWrites) expect(sql).toMatch(/status NOT IN \('refunded', 'disputed'\)/)
+            for (const sql of statusWrites) expect(sql).toMatch(/status NOT IN \('refunded', 'disputed', 'cancelled'/)
             expect(issued).not.toHaveBeenCalled()
         })
 
