@@ -151,13 +151,16 @@ async function subscriptionPeriodEnd(stripe, subscriptionId) {
     }
 }
 
+/** Paid with money alone, no account credit. A negative starting balance is credit. */
+const paidInMoney = (invoice) => invoice.amount_paid > 0 && !(invoice.starting_balance < 0);
+
 /**
  * Whether an invoice may have been covered by credit for time nobody paid: the
  * subscription still owes a renewal or a plan change.
  *
- * With no money received, any such debt counts, however old: the credit of a
- * large plan pays for a small one long after its own period ended. Money
- * received outweighs a debt whose period is over.
+ * Where credit was used, any such debt counts, however old: the credit of a
+ * large plan pays for a small one long after its own period ended. An invoice
+ * paid in money outweighs a debt whose period is over.
  *
  * Asked per status, so that paid invoices cannot push the debt off the page.
  */
@@ -166,7 +169,7 @@ async function coveredByUnpaidTime(stripe, invoice) {
         stripe.invoices.list({ subscription: invoice.subscription, status, limit: 100 })));
     return pages.flatMap((page) => page.data).some((inv) =>
         (inv.billing_reason === 'subscription_cycle' || inv.billing_reason === 'subscription_update')
-        && (!(invoice.amount_paid > 0) || (invoicePeriodEnd(inv) ?? Infinity) * 1000 > Date.now()));
+        && (!paidInMoney(invoice) || (invoicePeriodEnd(inv) ?? Infinity) * 1000 > Date.now()));
 }
 
 /**
@@ -693,7 +696,7 @@ export async function stripeWebhookHandler(req, res) {
                     // credit covers as paid. The key follows when the owed
                     // invoice is paid: that one arrives here as well.
                     const mayBeCredit = invoice.billing_reason === 'subscription_update'
-                        || (invoice.billing_reason === 'subscription_cycle' && invoice.amount_paid === 0);
+                        || (invoice.billing_reason === 'subscription_cycle' && !paidInMoney(invoice));
                     if (mayBeCredit && await coveredByUnpaidTime(stripe, invoice)) {
                         logger.warn({ subscriptionId: invoice.subscription, invoiceId: invoice.id, reason: invoice.billing_reason }, 'stripe-webhook: an earlier invoice is still owed, no licence issued');
                         break;

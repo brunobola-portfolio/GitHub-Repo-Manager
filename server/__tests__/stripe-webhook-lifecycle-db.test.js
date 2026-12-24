@@ -315,8 +315,8 @@ describe('a change of plan', () => {
 })
 
 describe('a credit for time that was never paid', () => {
-    const paid = (id, reason, amount) => deliver('invoice.paid', {
-        id, subscription: 'sub_a', billing_reason: reason, amount_paid: amount, customer_email: 'buyer@example.com', lines: { data: [] },
+    const paid = (id, reason, amount, balance = 0) => deliver('invoice.paid', {
+        id, subscription: 'sub_a', billing_reason: reason, amount_paid: amount, starting_balance: balance, customer_email: 'buyer@example.com', lines: { data: [] },
     })
     beforeEach(async () => {
         await buys('sub_a')
@@ -361,6 +361,18 @@ describe('a credit for time that was never paid', () => {
         await paid('in_next', 'subscription_cycle', 0)
         await paid('in_change', 'subscription_update', 0)
         expect(keys('sub_a')).toHaveLength(1)
+    })
+
+    it.each(['subscription_cycle', 'subscription_update'])('a %s that credit paid in part buys no key either', async (reason) => {
+        invoices[0].lines.data[0].period.end = NOW - 1
+        await paid('in_part', reason, 50, -450)
+        expect(keys('sub_a')).toHaveLength(1)
+    })
+
+    it('credit is no obstacle to a customer who owes nothing', async () => {
+        invoices.length = 0
+        await paid('in_next', 'subscription_cycle', 0, -500)
+        expect(keys('sub_a')).toHaveLength(2)
     })
 
     it('an upgrade paid with money gets its key once the unpaid period is over, not before', async () => {
