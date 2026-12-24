@@ -12,8 +12,10 @@ import logger from '../logger.js';
 /**
  * @param {object} payload  - Parsed GitHub webhook payload
  * @param {string} eventId  - X-GitHub-Delivery header value (dedup key)
+ * @param {{ ingestUserId?: number|null }} [source] - owner of the token URL the
+ *   event arrived on; null for the instance-wide endpoint
  */
-export async function handle(payload, eventId) {
+export async function handle(payload, eventId, { ingestUserId = null } = {}) {
     const deploymentStatus = payload?.deployment_status;
     const deployment = payload?.deployment;
     if (!deploymentStatus || !deployment) {
@@ -29,8 +31,8 @@ export async function handle(payload, eventId) {
         db.prepare(`
             INSERT OR IGNORE INTO deployment_events
                 (github_event_id, repo_id, repo_full_name, deployment_id,
-                 environment, state, sha, ref)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                 environment, state, sha, ref, ingest_user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
             eventId,
             repoId,
@@ -40,6 +42,7 @@ export async function handle(payload, eventId) {
             deploymentStatus.state ?? null,
             deployment.sha ?? null,
             deployment.ref ?? null,
+            ingestUserId,
         );
     } catch (err) {
         if (err.code === 'SQLITE_CONSTRAINT') {

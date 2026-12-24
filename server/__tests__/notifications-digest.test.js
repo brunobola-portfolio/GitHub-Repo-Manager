@@ -12,6 +12,7 @@ testDb.exec(`
     CREATE TABLE work_board_tracked_repos (
         user_id              INTEGER NOT NULL,
         repo_full_name       TEXT NOT NULL,
+        repo_id              INTEGER,
         is_pinned            INTEGER NOT NULL DEFAULT 0,
         is_muted             INTEGER NOT NULL DEFAULT 0,
         last_activity_at     DATETIME,

@@ -13,8 +13,10 @@ import logger from '../logger.js';
 /**
  * @param {object} payload  - Parsed GitHub webhook payload
  * @param {string} eventId  - X-GitHub-Delivery header value (dedup key)
+ * @param {{ ingestUserId?: number|null }} [source] - owner of the token URL the
+ *   event arrived on; null for the instance-wide endpoint
  */
-export async function handle(payload, eventId) {
+export async function handle(payload, eventId, { ingestUserId = null } = {}) {
     const review = payload?.review;
     const pr = payload?.pull_request;
     if (!review || !pr) {
@@ -36,8 +38,8 @@ export async function handle(payload, eventId) {
         db.prepare(`
             INSERT OR IGNORE INTO pr_events
                 (github_event_id, repo_id, repo_full_name, pr_number, action,
-                 author_login, title, base_ref, head_ref)
-            VALUES (?, ?, ?, ?, 'reviewed', ?, ?, ?, ?)
+                 author_login, title, base_ref, head_ref, ingest_user_id)
+            VALUES (?, ?, ?, ?, 'reviewed', ?, ?, ?, ?, ?)
         `).run(
             eventId,
             repoId,
@@ -47,6 +49,7 @@ export async function handle(payload, eventId) {
             pr.title ?? null,
             pr.base?.ref ?? null,
             pr.head?.ref ?? null,
+            ingestUserId,
         );
     } catch (err) {
         if (err.code === 'SQLITE_CONSTRAINT') {
@@ -63,7 +66,8 @@ export async function handle(payload, eventId) {
                 UPDATE review_assignments
                 SET state = 'submitted', completed_at = CURRENT_TIMESTAMP
                 WHERE repo_id = ? AND pr_number = ? AND reviewer_login = ? AND state = 'pending'
-            `).run(repoId, prNumber, reviewerLogin);
+                  AND ingest_user_id IS ?
+            `).run(repoId, prNumber, reviewerLogin, ingestUserId);
         } catch (err) {
             logger.error({ err, reviewerLogin, prNumber }, 'pull_request_review: failed to update review_assignment');
         }

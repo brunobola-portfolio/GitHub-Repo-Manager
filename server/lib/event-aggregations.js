@@ -14,42 +14,64 @@ import db from '../db.js';
 // ---------------------------------------------------------------------------
 
 /**
- * Build the repo IN-clause for a query over the shared event tables.
+ * THE TENANT BOUNDARY LIVES HERE. Every query over pr_events, issue_events,
+ * deployment_events and review_assignments goes through one of these two
+ * helpers with a scope from getEventScope (work-board-tracking.js).
  *
- * THE TENANT BOUNDARY LIVES HERE. pr_events, issue_events, deployment_events
- * and review_assignments have no user_id column — one webhook ingests events
- * for every customer into one pool, keyed on repo. The only thing that says a
- * repo belongs to someone is work_board_tracked_repos.
- *
- * This used to take one optional, CLIENT-SUPPLIED `repoIds` and return an
- * empty clause when it was absent, which meant the default call — the one
- * every route makes when the user has not picked a filter — read every
- * tenant's private repo names, PR titles and issue titles.
- *
- * `scopeRepoIds` is now mandatory and server-derived (getScopedRepoIds).
- * `repoIds` remains the caller's optional narrowing and can only ever
- * intersect, never widen. An empty scope yields a clause that matches
- * nothing — the safe direction.
+ * The scope decides which rows exist for this user. `repoIds` is the caller's
+ * optional, client-supplied narrowing: it is ANDed on top, so it can never
+ * widen the result. A missing scope throws: a caller that forgot it was about
+ * to read another tenant's data.
  */
-function repoIdsFilter(repoIds, scopeRepoIds) {
-    if (!Array.isArray(scopeRepoIds)) {
-        // Fail closed and loudly. A caller that forgot the scope is a caller
-        // that was about to read another tenant's data.
-        throw new TypeError('repoIdsFilter: scopeRepoIds is required (tenant boundary)');
+function requireScope(scope) {
+    if (!scope || !Array.isArray(scope.sharedRepoIds)) {
+        throw new TypeError('event scope is required (tenant boundary): pass getEventScope(userId)');
     }
+}
 
-    let allowed = scopeRepoIds;
+const marks = (list) => list.map(() => '?').join(', ');
+
+/** Rows this user may see: their own deliveries, plus shared ones they track. */
+function scopeFilter(scope, repoIds, alias) {
+    requireScope(scope);
+    const visible = [`${alias}.ingest_user_id = ?`];
+    const bindings = [scope.userId];
+    if (scope.sharedPool && scope.sharedRepoIds.length > 0) {
+        visible.push(`(${alias}.ingest_user_id IS NULL AND ${alias}.repo_id IN (${marks(scope.sharedRepoIds)}))`);
+        bindings.push(...scope.sharedRepoIds);
+    }
+    let clause = ` AND (${visible.join(' OR ')})`;
     if (Array.isArray(repoIds) && repoIds.length > 0) {
-        const requested = new Set(repoIds.map(Number));
-        allowed = scopeRepoIds.filter((id) => requested.has(Number(id)));
+        clause += ` AND ${alias}.repo_id IN (${marks(repoIds)})`;
+        bindings.push(...repoIds.map(Number));
     }
+    return { clause, bindings };
+}
 
-    if (allowed.length === 0) {
-        // `AND 0` rather than an empty clause: no rows, by construction.
-        return { clause: ' AND 0', bindings: [] };
-    }
-    const placeholders = allowed.map(() => '?').join(', ');
-    return { clause: ` AND repo_id IN (${placeholders})`, bindings: allowed };
+/**
+ * For the "mine" lists, which already filter by GitHub login: a shared event
+ * needs no tracked repo, because the login names this user.
+ */
+function personalFilter(scope, alias) {
+    requireScope(scope);
+    return {
+        clause: ` AND (${alias}.ingest_user_id = ?${scope.sharedPool ? ` OR ${alias}.ingest_user_id IS NULL` : ''})`,
+        bindings: [scope.userId],
+    };
+}
+
+/**
+ * A repo wired to both the shared endpoint and a personal URL has its events
+ * stored once per owner. Keep the first row of each PR or issue.
+ */
+function uniqueItems(rows, numberKey) {
+    const seen = new Set();
+    return rows.filter((row) => {
+        const key = `${row.repoFullName}#${row[numberKey]}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
 }
 
 function daysSince(isoDate) {
@@ -74,7 +96,8 @@ function hoursSince(isoDate) {
  * @param {number} [opts.limit=100]
  * @returns {Array<{ repoFullName, prNumber, title, authorLogin, requestedAt, ageHours }>}
  */
-export function listMyPendingReviews({ reviewerLogin, limit = 100 }) {
+export function listMyPendingReviews({ reviewerLogin, limit = 100, scope }) {
+    const { clause, bindings } = personalFilter(scope, 'ra');
     if (!reviewerLogin) return [];
 
     // Pull the latest pr_event title/author via correlated lookups scoped to
@@ -89,22 +112,25 @@ export function listMyPendingReviews({ reviewerLogin, limit = 100 }) {
             (
                 SELECT pe.title FROM pr_events pe
                 WHERE pe.repo_id = ra.repo_id AND pe.pr_number = ra.pr_number
+                  AND pe.ingest_user_id IS ra.ingest_user_id
                 ORDER BY pe.id DESC LIMIT 1
             )                   AS title,
             (
                 SELECT pe.author_login FROM pr_events pe
                 WHERE pe.repo_id = ra.repo_id AND pe.pr_number = ra.pr_number
+                  AND pe.ingest_user_id IS ra.ingest_user_id
                 ORDER BY pe.id DESC LIMIT 1
             )                   AS authorLogin,
             ra.requested_at     AS requestedAt
         FROM review_assignments ra
         WHERE ra.reviewer_login = ?
           AND ra.state = 'pending'
+          ${clause}
         ORDER BY ra.requested_at DESC
         LIMIT ?
-    `).all(reviewerLogin, limit);
+    `).all(reviewerLogin, ...bindings, limit);
 
-    return rows.map(r => ({
+    return uniqueItems(rows, 'prNumber').map(r => ({
         ...r,
         ageHours: r.requestedAt ? Math.round(hoursSince(r.requestedAt) * 10) / 10 : null,
     }));
@@ -120,11 +146,12 @@ export function listMyPendingReviews({ reviewerLogin, limit = 100 }) {
  * @param {object} opts
  * @param {number} [opts.staleAfterDays=7]
  * @param {number[]} [opts.repoIds]
+ * @param {object} opts.scope — getEventScope(userId)
  * @param {number} [opts.limit=50]
  * @returns {Array<{ repoFullName, prNumber, title, authorLogin, openedAt, ageDays }>}
  */
-export function listStalePRs({ staleAfterDays = 7, repoIds, limit = 50, scopeRepoIds } = {}) {
-    const { clause, bindings } = repoIdsFilter(repoIds, scopeRepoIds);
+export function listStalePRs({ staleAfterDays = 7, repoIds, limit = 50, scope } = {}) {
+    const { clause, bindings } = scopeFilter(scope, repoIds, 'pe_open');
     const cutoff = new Date(Date.now() - staleAfterDays * 24 * 60 * 60 * 1000).toISOString();
 
     // GitHub sends action='closed' for both merged and unmerged closes (no
@@ -149,6 +176,7 @@ export function listStalePRs({ staleAfterDays = 7, repoIds, limit = 50, scopeRep
               FROM pr_events pe_last
               WHERE pe_last.repo_id   = pe_open.repo_id
                 AND pe_last.pr_number = pe_open.pr_number
+                AND pe_last.ingest_user_id IS pe_open.ingest_user_id
               ORDER BY pe_last.id DESC
               LIMIT 1
           ) != 'closed'
@@ -156,7 +184,7 @@ export function listStalePRs({ staleAfterDays = 7, repoIds, limit = 50, scopeRep
         LIMIT ?
     `).all(cutoff, ...bindings, limit);
 
-    return rows.map(r => ({
+    return uniqueItems(rows, 'prNumber').map(r => ({
         ...r,
         ageDays: r.openedAt ? Math.round(daysSince(r.openedAt) * 10) / 10 : null,
     }));
@@ -174,7 +202,8 @@ export function listStalePRs({ staleAfterDays = 7, repoIds, limit = 50, scopeRep
  * @param {number} [opts.limit=100]
  * @returns {Array<{ repoFullName, issueNumber, title, labels, openedAt, ageDays }>}
  */
-export function listMyOpenIssues({ assigneeLogin, limit = 100 }) {
+export function listMyOpenIssues({ assigneeLogin, limit = 100, scope }) {
+    const { clause, bindings } = personalFilter(scope, 'ie_open');
     if (!assigneeLogin) return [];
 
     // issue_events stores assignee_logins as JSON; we use LIKE for a simple
@@ -192,6 +221,7 @@ export function listMyOpenIssues({ assigneeLogin, limit = 100 }) {
                 FROM issue_events ie2
                 WHERE ie2.repo_id       = ie_open.repo_id
                   AND ie2.issue_number  = ie_open.issue_number
+                  AND ie2.ingest_user_id IS ie_open.ingest_user_id
                 ORDER BY ie2.id DESC
                 LIMIT 1
             ) AS latestAssignees,
@@ -200,6 +230,7 @@ export function listMyOpenIssues({ assigneeLogin, limit = 100 }) {
                 FROM issue_events ie3
                 WHERE ie3.repo_id       = ie_open.repo_id
                   AND ie3.issue_number  = ie_open.issue_number
+                  AND ie3.ingest_user_id IS ie_open.ingest_user_id
                 ORDER BY ie3.id DESC
                 LIMIT 1
             ) AS latestLabels,
@@ -208,6 +239,7 @@ export function listMyOpenIssues({ assigneeLogin, limit = 100 }) {
                 FROM issue_events ie4
                 WHERE ie4.repo_id       = ie_open.repo_id
                   AND ie4.issue_number  = ie_open.issue_number
+                  AND ie4.ingest_user_id IS ie_open.ingest_user_id
                   AND ie4.title IS NOT NULL
                 ORDER BY ie4.id DESC
                 LIMIT 1
@@ -215,17 +247,19 @@ export function listMyOpenIssues({ assigneeLogin, limit = 100 }) {
         FROM issue_events ie_open
         WHERE ie_open.action = 'opened'
           AND ie_open.assignee_logins LIKE ?
+          ${clause}
           AND NOT EXISTS (
               SELECT 1 FROM issue_events ie_close
               WHERE ie_close.repo_id      = ie_open.repo_id
                 AND ie_close.issue_number = ie_open.issue_number
+                AND ie_close.ingest_user_id IS ie_open.ingest_user_id
                 AND ie_close.action       = 'closed'
           )
         ORDER BY ie_open.created_at ASC
         LIMIT ?
-    `).all(`%"${assigneeLogin}"%`, limit);
+    `).all(`%"${assigneeLogin}"%`, ...bindings, limit);
 
-    return rows.map(r => {
+    return uniqueItems(rows, 'issueNumber').map(r => {
         // Verify the login is actually in the JSON array (not a substring match)
         let assignees = [];
         try { assignees = JSON.parse(r.latestAssignees || r.rawAssignees || '[]'); } catch { /* empty */ }
@@ -257,17 +291,18 @@ export function listMyOpenIssues({ assigneeLogin, limit = 100 }) {
  * @param {string} [opts.environment='production']
  * @param {Date}   [opts.since]  — default 30 days ago
  * @param {number[]} [opts.repoIds]
+ * @param {object} opts.scope — getEventScope(userId)
  * @returns {{ totalDeployments, perDay: Array<{ date, count }> }}
  */
-export function deployFrequency({ environment = 'production', since, repoIds, scopeRepoIds } = {}) {
+export function deployFrequency({ environment = 'production', since, repoIds, scope } = {}) {
     const sinceDate = since instanceof Date ? since : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const { clause, bindings } = repoIdsFilter(repoIds, scopeRepoIds);
+    const { clause, bindings } = scopeFilter(scope, repoIds, 'de');
 
     const rows = db.prepare(`
         SELECT
             DATE(created_at) AS date,
             COUNT(*)         AS count
-        FROM deployment_events
+        FROM deployment_events de
         WHERE state       = 'success'
           AND environment = ?
           AND created_at  >= ?
@@ -305,11 +340,12 @@ export function deployFrequency({ environment = 'production', since, repoIds, sc
  * @param {string} [opts.environment='production']
  * @param {Date}   [opts.since]
  * @param {number[]} [opts.repoIds]
+ * @param {object} opts.scope — getEventScope(userId)
  * @returns {{ sampleSize, medianHours, p50, p90, basis: 'deployed'|'merged'|null, prCycle: { sampleSize, p50, p90 } }}
  */
-export function leadTimeForChanges({ environment = 'production', since, repoIds, scopeRepoIds } = {}) {
+export function leadTimeForChanges({ environment = 'production', since, repoIds, scope } = {}) {
     const sinceDate = since instanceof Date ? since : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const { clause, bindings } = repoIdsFilter(repoIds, scopeRepoIds);
+    const { clause, bindings } = scopeFilter(scope, repoIds, 'pe_close');
 
     // One row per merged PR closed in the window: when it opened, when it
     // merged, and the first successful deploy of that repo after the merge.
@@ -324,16 +360,18 @@ export function leadTimeForChanges({ environment = 'production', since, repoIds,
                   AND de.environment = ?
                   AND de.state       = 'success'
                   AND de.created_at >= pe_close.created_at
+                  AND de.ingest_user_id IS pe_close.ingest_user_id
             ) AS deployedAt
         FROM pr_events pe_close
         JOIN pr_events pe_open
           ON pe_open.repo_id    = pe_close.repo_id
          AND pe_open.pr_number  = pe_close.pr_number
          AND pe_open.action     = 'opened'
+         AND pe_open.ingest_user_id IS pe_close.ingest_user_id
         WHERE pe_close.action   = 'closed'
           AND pe_close.merged   = 1
           AND pe_close.created_at >= ?
-          ${clause.replace(/AND repo_id/g, 'AND pe_close.repo_id')}
+          ${clause}
     `).all(environment, sinceDate.toISOString(), ...bindings);
 
     const percentiles = (hours) => {
@@ -364,12 +402,12 @@ export function leadTimeForChanges({ environment = 'production', since, repoIds,
  * production environment is called "prod" or "live" can pick it instead of
  * seeing an empty DORA tab under a hard-coded "production".
  */
-export function deploymentEnvironments({ since, repoIds, scopeRepoIds } = {}) {
+export function deploymentEnvironments({ since, repoIds, scope } = {}) {
     const sinceDate = since instanceof Date ? since : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const { clause, bindings } = repoIdsFilter(repoIds, scopeRepoIds);
+    const { clause, bindings } = scopeFilter(scope, repoIds, 'de');
     return db.prepare(`
         SELECT environment AS name, COUNT(*) AS deployments
-        FROM deployment_events
+        FROM deployment_events de
         WHERE environment IS NOT NULL
           AND created_at >= ?
           ${clause}
@@ -402,22 +440,18 @@ const DEFAULT_DEBT_LABELS = [
  * @param {object} opts
  * @param {string[]} [opts.labels] — label names (case-insensitive)
  * @param {number[]} [opts.repoIds]
+ * @param {object} opts.scope — getEventScope(userId)
  * @param {number} [opts.limit=100]
  * @returns {Array<{ repoFullName, issueNumber, title, labels, openedAt, ageDays, assignees }>}
  */
-export function listTechDebtIssues({ labels, repoIds, limit = 100, scopeRepoIds } = {}) {
+export function listTechDebtIssues({ labels, repoIds, limit = 100, scope } = {}) {
     const wanted = (Array.isArray(labels) && labels.length > 0 ? labels : DEFAULT_DEBT_LABELS)
         .map(l => String(l).toLowerCase());
-    const { clause, bindings } = repoIdsFilter(repoIds, scopeRepoIds);
+    const { clause, bindings } = scopeFilter(scope, repoIds, 'ie');
 
-    // When repoIds is supplied, scope the "latest row per (repo, issue)"
-    // computation to those repos so the inner GROUP BY is a bounded indexed
-    // scan rather than an O(all-events) cross-tenant scan. (MAX(id) GROUP BY
-    // repo_id,issue_number partitions by repo, so restricting the input gives
-    // the identical per-issue maxes for those repos.) Callers that omit repoIds
-    // remain a full scan — those paths are cached at the work-board layer; the
-    // deeper unscoped fix is a per-issue snapshot table.
-    const innerWhere = bindings.length ? `WHERE repo_id IN (${bindings.map(() => '?').join(', ')})` : '';
+    // The inner "latest row per issue" carries the same boundary, so it is a
+    // bounded indexed scan instead of a scan of every tenant's events.
+    const inner = scopeFilter(scope, repoIds, 'ie_latest');
 
     // Latest row per (repo_id, issue_number). We filter in JS because labels
     // are stored as JSON text; this runs against the already-small result set.
@@ -436,26 +470,28 @@ export function listTechDebtIssues({ labels, repoIds, limit = 100, scopeRepoIds 
                 WHERE ie2.repo_id      = ie.repo_id
                   AND ie2.issue_number = ie.issue_number
                   AND ie2.action       = 'opened'
+                  AND ie2.ingest_user_id IS ie.ingest_user_id
             ) AS openedAt
         FROM issue_events ie
         WHERE ie.id IN (
-            SELECT MAX(id)
-            FROM issue_events
-            ${innerWhere}
-            GROUP BY repo_id, issue_number
+            SELECT MAX(ie_latest.id)
+            FROM issue_events ie_latest
+            WHERE 1 = 1 ${inner.clause}
+            GROUP BY ie_latest.ingest_user_id, ie_latest.repo_id, ie_latest.issue_number
         )
           AND NOT EXISTS (
               SELECT 1 FROM issue_events ie_close
               WHERE ie_close.repo_id      = ie.repo_id
                 AND ie_close.issue_number = ie.issue_number
                 AND ie_close.action       = 'closed'
+                AND ie_close.ingest_user_id IS ie.ingest_user_id
           )
-          ${clause.replace(/AND repo_id/g, 'AND ie.repo_id')}
+          ${clause}
         ORDER BY openedAt ASC
-    `).all(...bindings, ...bindings);
+    `).all(...inner.bindings, ...bindings);
 
     const matched = [];
-    for (const r of rows) {
+    for (const r of uniqueItems(rows, 'issueNumber')) {
         let lbls = [];
         try { lbls = JSON.parse(r.rawLabels || '[]'); } catch { /* empty */ }
         const lower = lbls.map(l => String(l).toLowerCase());
@@ -483,10 +519,10 @@ export function listTechDebtIssues({ labels, repoIds, limit = 100, scopeRepoIds 
  * Count of open debt-labelled issues grouped by repo — used by the Tech Debt
  * tab to show hotspots.
  */
-export function techDebtHotspots({ labels, repoIds, scopeRepoIds } = {}) {
+export function techDebtHotspots({ labels, repoIds, scope } = {}) {
     // Forward the scope: this delegates, so forgetting it here would be the
     // same tenant leak one call deeper.
-    const items = listTechDebtIssues({ labels, repoIds, limit: 1000, scopeRepoIds });
+    const items = listTechDebtIssues({ labels, repoIds, limit: 1000, scope });
     const byRepo = new Map();
     for (const it of items) {
         const prev = byRepo.get(it.repoFullName) || { repoFullName: it.repoFullName, count: 0, oldestAgeDays: 0 };
@@ -510,11 +546,12 @@ export function techDebtHotspots({ labels, repoIds, scopeRepoIds } = {}) {
  * @param {string} [opts.environment='production']
  * @param {Date}   [opts.since]  — default 30 days ago
  * @param {number[]} [opts.repoIds]
+ * @param {object} opts.scope — getEventScope(userId)
  * @returns {{ total, failed, successful, rate }}  — rate is 0..1 (null if total=0)
  */
-export function changeFailureRate({ environment = 'production', since, repoIds, scopeRepoIds } = {}) {
+export function changeFailureRate({ environment = 'production', since, repoIds, scope } = {}) {
     const sinceDate = since instanceof Date ? since : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const { clause, bindings } = repoIdsFilter(repoIds, scopeRepoIds);
+    const { clause, bindings } = scopeFilter(scope, repoIds, 'de_outer');
 
     // For each deployment_id, the final recorded state in the window.
     const rows = db.prepare(`
@@ -528,6 +565,7 @@ export function changeFailureRate({ environment = 'production', since, repoIds, 
               FROM deployment_events de_inner
               WHERE de_inner.deployment_id = de_outer.deployment_id
                 AND de_inner.environment   = de_outer.environment
+                AND de_inner.ingest_user_id IS de_outer.ingest_user_id
           )
     `).all(environment, sinceDate.toISOString(), ...bindings);
 
@@ -558,11 +596,12 @@ export function changeFailureRate({ environment = 'production', since, repoIds, 
  * @param {string} [opts.environment='production']
  * @param {Date}   [opts.since]
  * @param {number[]} [opts.repoIds]
+ * @param {object} opts.scope — getEventScope(userId)
  * @returns {{ sampleSize, medianHours, p50, p90, unresolved }}
  */
-export function meanTimeToRecovery({ environment = 'production', since, repoIds, scopeRepoIds } = {}) {
+export function meanTimeToRecovery({ environment = 'production', since, repoIds, scope } = {}) {
     const sinceDate = since instanceof Date ? since : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const { clause, bindings } = repoIdsFilter(repoIds, scopeRepoIds);
+    const { clause, bindings } = scopeFilter(scope, repoIds, 'de_fail');
 
     const rows = db.prepare(`
         SELECT
@@ -575,12 +614,13 @@ export function meanTimeToRecovery({ environment = 'production', since, repoIds,
                   AND de_ok.environment = de_fail.environment
                   AND de_ok.state       = 'success'
                   AND de_ok.created_at  >  de_fail.created_at
+                  AND de_ok.ingest_user_id IS de_fail.ingest_user_id
             ) AS recoveredAt
         FROM deployment_events de_fail
         WHERE de_fail.environment = ?
           AND de_fail.created_at  >= ?
           AND de_fail.state IN ('failure', 'error')
-          ${clause.replace(/AND repo_id/g, 'AND de_fail.repo_id')}
+          ${clause}
     `).all(environment, sinceDate.toISOString(), ...bindings);
 
     const unresolved = rows.filter(r => !r.recoveredAt).length;
@@ -622,7 +662,8 @@ export function meanTimeToRecovery({ environment = 'production', since, repoIds,
  * @param {number} [opts.limit=100]
  * @returns {Array<{ repoFullName, prNumber, title, authorLogin, openedAt, ageHours }>}
  */
-export function listMyOpenPRs({ authorLogin, limit = 100 } = {}) {
+export function listMyOpenPRs({ authorLogin, limit = 100, scope } = {}) {
+    const { clause, bindings } = personalFilter(scope, 'pe_open');
     if (!authorLogin) return [];
 
     // GitHub sends action='closed' for both merged and unmerged closes (no
@@ -639,19 +680,21 @@ export function listMyOpenPRs({ authorLogin, limit = 100 } = {}) {
         FROM pr_events pe_open
         WHERE pe_open.action = 'opened'
           AND pe_open.author_login = ?
+          ${clause}
           AND (
               SELECT pe_last.action
               FROM pr_events pe_last
               WHERE pe_last.repo_id   = pe_open.repo_id
                 AND pe_last.pr_number = pe_open.pr_number
+                AND pe_last.ingest_user_id IS pe_open.ingest_user_id
               ORDER BY pe_last.id DESC
               LIMIT 1
           ) != 'closed'
         ORDER BY pe_open.created_at DESC
         LIMIT ?
-    `).all(authorLogin, limit);
+    `).all(authorLogin, ...bindings, limit);
 
-    return rows.map(r => ({
+    return uniqueItems(rows, 'prNumber').map(r => ({
         ...r,
         ageHours: r.openedAt ? Math.round(hoursSince(r.openedAt) * 10) / 10 : null,
     }));
@@ -667,18 +710,19 @@ export function listMyOpenPRs({ authorLogin, limit = 100 } = {}) {
  * @param {object} opts
  * @param {Date}   [opts.since]
  * @param {number[]} [opts.repoIds]
+ * @param {object} opts.scope — getEventScope(userId)
  * @returns {Array<{ reviewerLogin, reviewsSubmitted, reviewsPending }>}
  */
-export function reviewLoadByReviewer({ since, repoIds, scopeRepoIds } = {}) {
+export function reviewLoadByReviewer({ since, repoIds, scope } = {}) {
     const sinceDate = since instanceof Date ? since : new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
-    const { clause, bindings } = repoIdsFilter(repoIds, scopeRepoIds);
+    const { clause, bindings } = scopeFilter(scope, repoIds, 'ra');
 
     const rows = db.prepare(`
         SELECT
             reviewer_login      AS reviewerLogin,
             SUM(CASE WHEN state IN ('completed', 'pr_closed', 'dismissed') THEN 1 ELSE 0 END) AS reviewsSubmitted,
             SUM(CASE WHEN state = 'pending' THEN 1 ELSE 0 END) AS reviewsPending
-        FROM review_assignments
+        FROM review_assignments ra
         WHERE requested_at >= ?
           ${clause}
         GROUP BY reviewer_login

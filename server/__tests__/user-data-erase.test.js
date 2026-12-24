@@ -114,7 +114,8 @@ function buildDb() {
         pr_number INTEGER NOT NULL DEFAULT 1,
         action TEXT NOT NULL DEFAULT 'opened',
         author_login TEXT,
-        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        ingest_user_id INTEGER
     )`);
 
     db.exec(`CREATE TABLE issue_events (
@@ -125,7 +126,8 @@ function buildDb() {
         issue_number INTEGER NOT NULL DEFAULT 1,
         action TEXT NOT NULL DEFAULT 'opened',
         author_login TEXT,
-        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        ingest_user_id INTEGER
     )`);
 
     db.exec(`CREATE TABLE review_assignments (
@@ -135,7 +137,19 @@ function buildDb() {
         pr_number INTEGER NOT NULL DEFAULT 1,
         reviewer_login TEXT NOT NULL,
         state TEXT DEFAULT 'pending',
-        UNIQUE (repo_id, pr_number, reviewer_login)
+        ingest_user_id INTEGER
+    )`);
+
+    db.exec(`CREATE TABLE deployment_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        repo_full_name TEXT,
+        ingest_user_id INTEGER
+    )`);
+
+    db.exec(`CREATE TABLE webhook_events_dead_letter (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        delivery_id TEXT NOT NULL,
+        ingest_user_id INTEGER
     )`);
 
     db.exec(`CREATE TABLE community_health_cache (
@@ -425,6 +439,25 @@ describe('G3 — DELETE /api/v1/user/data', () => {
         expect(res.body.deleted.repo_assignments).toBe(1);
     });
 
+    it('erases events delivered through their own webhook URL, whoever wrote them', async () => {
+        seedUser(42, 'alice');
+        const add = _db.prepare('INSERT INTO pr_events (github_event_id, author_login, ingest_user_id) VALUES (?, ?, ?)');
+        add.run('own-login', 'alice', null);
+        add.run('own-url', 'bob', 42);
+        add.run('other', 'bob', 43);
+        _db.prepare('INSERT INTO deployment_events (repo_full_name, ingest_user_id) VALUES (?, ?)').run('o/r', 42);
+        _db.prepare('INSERT INTO webhook_events_dead_letter (delivery_id, ingest_user_id) VALUES (?, ?)').run('d', 42);
+
+        const res = await request(buildApp(42))
+            .delete('/api/v1/user/data')
+            .send({ confirmString: 'ERASE MY DATA' });
+
+        expect(res.status).toBe(200);
+        expect(_db.prepare('SELECT github_event_id FROM pr_events').all()).toEqual([{ github_event_id: 'other' }]);
+        // Both keys count towards the total the user is told about.
+        expect(res.body.deleted).toMatchObject({ pr_events: 2, deployment_events: 1, webhook_events_dead_letter: 1 });
+    });
+
     it('retains the user.erased audit event after erasure', async () => {
         seedUser(42, 'alice');
         const app = buildApp(42);
@@ -457,5 +490,21 @@ describe('G3 — DELETE /api/v1/user/data', () => {
             .send({ confirmString: 'ERASE MY DATA' });
 
         expect(res2.status).toBe(404);
+    });
+});
+
+describe('GET /api/v1/user/data/export — webhook events', () => {
+    it('includes events of their own webhook URL and never names the account that delivered a row', async () => {
+        seedUser(42, 'alice');
+        const add = _db.prepare('INSERT INTO pr_events (github_event_id, author_login, ingest_user_id) VALUES (?, ?, ?)');
+        add.run('about-alice', 'alice', 43);
+        add.run('own-url', 'bob', 42);
+        add.run('other', 'bob', 43);
+
+        const res = await request(buildApp(42)).get('/api/v1/user/data/export');
+
+        expect(res.status).toBe(200);
+        expect(res.body.prEvents.map((e) => e.github_event_id)).toEqual(['about-alice', 'own-url']);
+        expect(res.body.prEvents.some((e) => 'ingest_user_id' in e)).toBe(false);
     });
 });

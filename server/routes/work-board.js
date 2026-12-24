@@ -49,7 +49,7 @@ import { applyTrackedFilter } from '../lib/work-board-filter.js';
 import { getSnapshots } from '../lib/work-board-kpi-snapshots.js';
 import { todayISO } from '../lib/dates.js';
 import db from '../db.js';
-import { getScopedRepoIds, getTrackedRepos } from '../lib/work-board-tracking.js';
+import { getEventScope, getTrackedRepos } from '../lib/work-board-tracking.js';
 import { communityHealthService } from '../community-health-service.js';
 import {
     getLatestSnapshot,
@@ -89,7 +89,7 @@ function clampLimit(value, defaultVal, max) {
 }
 
 // ---------------------------------------------------------------------------
-// Helper — has this deployment ever ingested a GitHub webhook event?
+// Helper — has this user's GitHub webhook ever delivered an event?
 //
 // GitHub webhook ingestion writes pr_events / issue_events / deployment_events
 // — NOT `webhook_events`, which is the Stripe idempotency ledger. A self-hosted
@@ -97,13 +97,18 @@ function clampLimit(value, defaultVal, max) {
 // "connected", so probe the actual GitHub event tables. Cheap EXISTS probes
 // (index/rowid-driven, short-circuiting), never COUNT(*).
 // ---------------------------------------------------------------------------
-function isWebhookConnected() {
+//
+// Another customer's deliveries say nothing about this one's setup. Events from
+// a self-hosted instance's shared endpoint count for everybody on it.
+function isWebhookConnected(userId) {
     try {
+        const { sharedPool } = getEventScope(userId);
+        const mine = `ingest_user_id = @userId${sharedPool ? ' OR ingest_user_id IS NULL' : ''}`;
         const row = db.prepare(
-            `SELECT 1 WHERE EXISTS (SELECT 1 FROM pr_events)
-                        OR EXISTS (SELECT 1 FROM issue_events)
-                        OR EXISTS (SELECT 1 FROM deployment_events)`
-        ).get();
+            `SELECT 1 WHERE EXISTS (SELECT 1 FROM pr_events WHERE ${mine})
+                        OR EXISTS (SELECT 1 FROM issue_events WHERE ${mine})
+                        OR EXISTS (SELECT 1 FROM deployment_events WHERE ${mine})`
+        ).get({ userId: userId ?? null });
         return !!row;
     } catch {
         // A table may be absent on an older/partial deploy — treat as not connected.
@@ -234,7 +239,7 @@ router.get('/my-reviews', requireAuth, async (req, res) => {
             queryType: 'my_reviews',
             cacheParams: { limit },
             token: req.session?.accessToken,
-            webhookData: () => listMyPendingReviews({ reviewerLogin, limit }),
+            webhookData: () => listMyPendingReviews({ reviewerLogin, limit, scope: getEventScope(req.session?.userId) }),
             fetcher: fetchMyPendingReviews,
             fetchArgs: { login: reviewerLogin, limit },
         });
@@ -243,7 +248,7 @@ router.get('/my-reviews', requireAuth, async (req, res) => {
             ? data
             : filterOutSnoozed({ userId: req.session.userId, items: data, itemType: 'pr' });
         const finalData = applyTrackedFilter(req.session?.userId, snoozeFiltered);
-        res.json({ data: finalData, meta: { ...meta, webhookConnected: isWebhookConnected() } });
+        res.json({ data: finalData, meta: { ...meta, webhookConnected: isWebhookConnected(req.session?.userId) } });
     } catch (err) {
         errorResponse(res, 500, safeError(err, 'Failed to fetch pending reviews'));
     }
@@ -264,7 +269,7 @@ router.get('/my-issues', requireAuth, async (req, res) => {
             queryType: 'my_issues',
             cacheParams: { limit },
             token: req.session?.accessToken,
-            webhookData: () => listMyOpenIssues({ assigneeLogin, limit }),
+            webhookData: () => listMyOpenIssues({ assigneeLogin, limit, scope: getEventScope(req.session?.userId) }),
             fetcher: fetchMyOpenIssues,
             fetchArgs: { login: assigneeLogin, limit },
         });
@@ -290,8 +295,8 @@ router.get('/stale-prs', requireAuth, async (req, res) => {
         );
         const repoIds = parseRepoIds(req.query.repoIds);
         const limit = clampLimit(req.query.limit, 50, 200);
-        // Server-derived tenant boundary — see repoIdsFilter.
-        const scopeRepoIds = getScopedRepoIds(req.session?.userId);
+        // Server-derived tenant boundary — see getEventScope.
+        const scope = getEventScope(req.session?.userId);
 
         // Live search uses author:<login>; it can't replicate per-repo filtering
         // so we only invoke it when no repoIds filter was supplied.
@@ -302,7 +307,7 @@ router.get('/stale-prs', requireAuth, async (req, res) => {
             queryType: 'stale_prs',
             cacheParams: { limit, staleAfterDays, repoIds },
             token: reviewerLogin ? req.session?.accessToken : null,
-            webhookData: () => listStalePRs({ staleAfterDays, repoIds, limit, scopeRepoIds }),
+            webhookData: () => listStalePRs({ staleAfterDays, repoIds, limit, scope }),
             fetcher: fetchStalePRs,
             fetchArgs: { login: reviewerLogin, staleAfterDays, limit },
             liveSkipReason: repoIds ? 'repo_ids_filter' : undefined,
@@ -325,9 +330,9 @@ router.get('/review-load', requireAuth, (req, res) => {
     try {
         const repoIds = parseRepoIds(req.query.repoIds);
         const since = req.query.since ? new Date(req.query.since) : undefined;
-        // Server-derived tenant boundary — see repoIdsFilter.
-        const scopeRepoIds = getScopedRepoIds(req.session?.userId);
-        const data = reviewLoadByReviewer({ since, repoIds, scopeRepoIds });
+        // Server-derived tenant boundary — see getEventScope.
+        const scope = getEventScope(req.session?.userId);
+        const data = reviewLoadByReviewer({ since, repoIds, scope });
         const isEmpty = !Array.isArray(data) || data.length === 0;
         res.json({
             data,
@@ -350,9 +355,9 @@ router.get('/deploy-freq', requireAuth, (req, res) => {
         const environment = req.query.environment || 'production';
         const repoIds = parseRepoIds(req.query.repoIds);
         const since = req.query.since ? new Date(req.query.since) : undefined;
-        // Server-derived tenant boundary — see repoIdsFilter.
-        const scopeRepoIds = getScopedRepoIds(req.session?.userId);
-        const data = deployFrequency({ environment, since, repoIds, scopeRepoIds });
+        // Server-derived tenant boundary — see getEventScope.
+        const scope = getEventScope(req.session?.userId);
+        const data = deployFrequency({ environment, since, repoIds, scope });
         res.json({ data });
     } catch (err) {
         errorResponse(res, 500, safeError(err, 'Failed to fetch deploy frequency'));
@@ -366,10 +371,10 @@ router.get('/lead-time', requireAuth, (req, res) => {
     try {
         const repoIds = parseRepoIds(req.query.repoIds);
         const since = req.query.since ? new Date(req.query.since) : undefined;
-        // Server-derived tenant boundary — see repoIdsFilter.
-        const scopeRepoIds = getScopedRepoIds(req.session?.userId);
+        // Server-derived tenant boundary — see getEventScope.
+        const scope = getEventScope(req.session?.userId);
         const environment = req.query.environment || 'production';
-        const data = leadTimeForChanges({ environment, since, repoIds, scopeRepoIds });
+        const data = leadTimeForChanges({ environment, since, repoIds, scope });
         res.json({ data });
     } catch (err) {
         errorResponse(res, 500, safeError(err, 'Failed to fetch lead time'));
@@ -384,9 +389,9 @@ router.get('/change-failure-rate', requireAuth, (req, res) => {
         const environment = req.query.environment || 'production';
         const repoIds = parseRepoIds(req.query.repoIds);
         const since = req.query.since ? new Date(req.query.since) : undefined;
-        // Server-derived tenant boundary — see repoIdsFilter.
-        const scopeRepoIds = getScopedRepoIds(req.session?.userId);
-        const data = changeFailureRate({ environment, since, repoIds, scopeRepoIds });
+        // Server-derived tenant boundary — see getEventScope.
+        const scope = getEventScope(req.session?.userId);
+        const data = changeFailureRate({ environment, since, repoIds, scope });
         res.json({ data });
     } catch (err) {
         errorResponse(res, 500, safeError(err, 'Failed to fetch change failure rate'));
@@ -401,9 +406,9 @@ router.get('/mttr', requireAuth, (req, res) => {
         const environment = req.query.environment || 'production';
         const repoIds = parseRepoIds(req.query.repoIds);
         const since = req.query.since ? new Date(req.query.since) : undefined;
-        // Server-derived tenant boundary — see repoIdsFilter.
-        const scopeRepoIds = getScopedRepoIds(req.session?.userId);
-        const data = meanTimeToRecovery({ environment, since, repoIds, scopeRepoIds });
+        // Server-derived tenant boundary — see getEventScope.
+        const scope = getEventScope(req.session?.userId);
+        const data = meanTimeToRecovery({ environment, since, repoIds, scope });
         res.json({ data });
     } catch (err) {
         errorResponse(res, 500, safeError(err, 'Failed to fetch MTTR'));
@@ -419,12 +424,12 @@ router.get('/dora', requireAuth, (req, res) => {
         const repoIds = parseRepoIds(req.query.repoIds);
         const since = req.query.since ? new Date(req.query.since) : undefined;
 
-        // Server-derived tenant boundary — see repoIdsFilter.
-        const scopeRepoIds = getScopedRepoIds(req.session?.userId);
-        const deploy = deployFrequency({ environment, since, repoIds, scopeRepoIds });
-        const lead = leadTimeForChanges({ environment, since, repoIds, scopeRepoIds });
-        const cfr = changeFailureRate({ environment, since, repoIds, scopeRepoIds });
-        const mttr = meanTimeToRecovery({ environment, since, repoIds, scopeRepoIds });
+        // Server-derived tenant boundary — see getEventScope.
+        const scope = getEventScope(req.session?.userId);
+        const deploy = deployFrequency({ environment, since, repoIds, scope });
+        const lead = leadTimeForChanges({ environment, since, repoIds, scope });
+        const cfr = changeFailureRate({ environment, since, repoIds, scope });
+        const mttr = meanTimeToRecovery({ environment, since, repoIds, scope });
 
         const isEmpty = (deploy?.totalDeployments || 0) === 0
             && (lead?.sampleSize || 0) === 0
@@ -439,7 +444,7 @@ router.get('/dora', requireAuth, (req, res) => {
                 leadTime: lead,
                 changeFailureRate: cfr,
                 mttr,
-                environments: deploymentEnvironments({ since, repoIds, scopeRepoIds }),
+                environments: deploymentEnvironments({ since, repoIds, scope }),
             },
             meta: {
                 source: 'webhook',
@@ -468,12 +473,12 @@ router.get('/dora.csv', requireAuth, (req, res) => {
         const repoIds = parseRepoIds(req.query.repoIds);
         const since = req.query.since ? new Date(req.query.since) : undefined;
 
-        // Server-derived tenant boundary — see repoIdsFilter.
-        const scopeRepoIds = getScopedRepoIds(req.session?.userId);
-        const deploy = deployFrequency({ environment, since, repoIds, scopeRepoIds });
-        const lead = leadTimeForChanges({ environment, since, repoIds, scopeRepoIds });
-        const cfr = changeFailureRate({ environment, since, repoIds, scopeRepoIds });
-        const mttr = meanTimeToRecovery({ environment, since, repoIds, scopeRepoIds });
+        // Server-derived tenant boundary — see getEventScope.
+        const scope = getEventScope(req.session?.userId);
+        const deploy = deployFrequency({ environment, since, repoIds, scope });
+        const lead = leadTimeForChanges({ environment, since, repoIds, scope });
+        const cfr = changeFailureRate({ environment, since, repoIds, scope });
+        const mttr = meanTimeToRecovery({ environment, since, repoIds, scope });
 
         const headerRows = [
             ['metric', 'value'],
@@ -520,9 +525,9 @@ router.get('/tech-debt', requireAuth, async (req, res) => {
         const labels = req.query.labels
             ? String(req.query.labels).split(',').map(s => s.trim()).filter(Boolean)
             : undefined;
-        // Server-derived tenant boundary — see repoIdsFilter.
-        const scopeRepoIds = getScopedRepoIds(req.session?.userId);
-        const hotspots = techDebtHotspots({ labels, repoIds, scopeRepoIds });
+        // Server-derived tenant boundary — see getEventScope.
+        const scope = getEventScope(req.session?.userId);
+        const hotspots = techDebtHotspots({ labels, repoIds, scope });
 
         // Only use live fallback when no per-repo filtering is requested —
         // GitHub search cannot scope to our internal repoIds.
@@ -531,7 +536,7 @@ router.get('/tech-debt', requireAuth, async (req, res) => {
             queryType: 'tech_debt',
             cacheParams: { limit, labels, repoIds },
             token: req.session?.accessToken,
-            webhookData: () => listTechDebtIssues({ labels, repoIds, limit, scopeRepoIds }),
+            webhookData: () => listTechDebtIssues({ labels, repoIds, limit, scope }),
             fetcher: fetchTechDebtIssues,
             fetchArgs: { labels, limit },
             liveSkipReason: repoIds ? 'repo_ids_filter' : undefined,

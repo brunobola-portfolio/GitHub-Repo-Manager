@@ -20,8 +20,10 @@ const HANDLED_ACTIONS = new Set([
 /**
  * @param {object} payload  - Parsed GitHub webhook payload
  * @param {string} eventId  - X-GitHub-Delivery header value (dedup key)
+ * @param {{ ingestUserId?: number|null }} [source] - owner of the token URL the
+ *   event arrived on; null for the instance-wide endpoint
  */
-export async function handle(payload, eventId) {
+export async function handle(payload, eventId, { ingestUserId = null } = {}) {
     const pr = payload?.pull_request;
     if (!pr) {
         logger.debug({ eventId }, 'pull_request handler: missing pull_request field, skipping');
@@ -57,8 +59,8 @@ export async function handle(payload, eventId) {
                 INSERT OR IGNORE INTO pr_events
                     (github_event_id, repo_id, repo_full_name, pr_number, action,
                      author_login, title, base_ref, head_ref, merged,
-                     requested_reviewer_logins, assignee_logins)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     requested_reviewer_logins, assignee_logins, ingest_user_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `).run(
                 eventId,
                 repoId,
@@ -72,6 +74,7 @@ export async function handle(payload, eventId) {
                 action === 'closed' ? (pr.merged === true ? 1 : 0) : null,
                 requestedReviewerLogins,
                 assigneeLogins,
+                ingestUserId,
             );
         } catch (err) {
             if (err.code === 'SQLITE_CONSTRAINT') {
@@ -93,11 +96,11 @@ export async function handle(payload, eventId) {
             try {
                 db.prepare(`
                     INSERT INTO review_assignments
-                        (repo_id, repo_full_name, pr_number, reviewer_login, state)
-                    VALUES (?, ?, ?, ?, 'pending')
-                    ON CONFLICT (repo_id, pr_number, reviewer_login)
+                        (repo_id, repo_full_name, pr_number, reviewer_login, state, ingest_user_id)
+                    VALUES (?, ?, ?, ?, 'pending', ?)
+                    ON CONFLICT (COALESCE(ingest_user_id, 0), repo_id, pr_number, reviewer_login)
                     DO UPDATE SET state = 'pending', completed_at = NULL, requested_at = CURRENT_TIMESTAMP
-                `).run(repoId, repoFullName, prNumber, reviewerLogin);
+                `).run(repoId, repoFullName, prNumber, reviewerLogin, ingestUserId);
             } catch (err) {
                 logger.error({ err, reviewerLogin, prNumber }, 'pull_request: failed to upsert review_assignment');
             }
@@ -112,7 +115,8 @@ export async function handle(payload, eventId) {
                     UPDATE review_assignments
                     SET state = 'dismissed', completed_at = CURRENT_TIMESTAMP
                     WHERE repo_id = ? AND pr_number = ? AND reviewer_login = ? AND state = 'pending'
-                `).run(repoId, prNumber, reviewer);
+                      AND ingest_user_id IS ?
+                `).run(repoId, prNumber, reviewer, ingestUserId);
             } catch (err) {
                 logger.error({ err, reviewer, prNumber }, 'pull_request: failed to dismiss review_assignment');
             }
@@ -125,7 +129,8 @@ export async function handle(payload, eventId) {
                 UPDATE review_assignments
                 SET state = 'pr_closed', completed_at = CURRENT_TIMESTAMP
                 WHERE repo_id = ? AND pr_number = ? AND state = 'pending'
-            `).run(repoId, prNumber);
+                  AND ingest_user_id IS ?
+            `).run(repoId, prNumber, ingestUserId);
         } catch (err) {
             logger.error({ err, prNumber }, 'pull_request: failed to close review_assignments');
         }

@@ -50,7 +50,7 @@ export async function runWebhookRetryOnce() {
     let rows;
     try {
         rows = db.prepare(`
-            SELECT id, delivery_id, event_type, payload, attempts
+            SELECT id, delivery_id, event_type, payload, attempts, ingest_user_id
             FROM webhook_events_dead_letter
             WHERE resolved_at IS NULL
               AND attempts < ?
@@ -114,7 +114,7 @@ export async function runWebhookRetryOnce() {
 
         let err = null;
         try {
-            await handler.handle(parsed, row.delivery_id);
+            await handler.handle(parsed, row.delivery_id, { ingestUserId: row.ingest_user_id ?? null });
         } catch (handlerErr) {
             err = handlerErr;
         }

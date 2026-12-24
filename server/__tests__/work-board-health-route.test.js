@@ -27,7 +27,7 @@ const mockFailingChecksFromRecommendations = vi.fn((recs) => (recs || []).filter
 vi.mock('../lib/work-board-tracking.js', async (importOriginal) => ({
     ...(await importOriginal()),
     getTrackedRepos: (...a) => mockGetTrackedRepos(...a),
-    getScopedRepoIds: () => [],
+    getEventScope: (userId) => ({ userId, sharedPool: true, sharedRepoIds: [] }),
 }))
 vi.mock('../lib/github-api.js', () => ({ githubApi: (...a) => mockGithubApi(...a) }))
 vi.mock('../community-health-service.js', () => ({

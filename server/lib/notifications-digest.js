@@ -27,6 +27,7 @@
 
 import db from '../db.js';
 import { listMyPendingReviews, listMyOpenIssues } from './event-aggregations.js';
+import { getEventScope } from './work-board-tracking.js';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const TOP_PER_CATEGORY = 3;
@@ -55,10 +56,10 @@ export function resolveSinceWindow(user, now = new Date()) {
     return { since: seeded, now: now.toISOString(), isFirstCall: true };
 }
 
-function aggregateReviews(reviewerLogin, sinceMs) {
+function aggregateReviews(userId, reviewerLogin, sinceMs) {
     if (!reviewerLogin) return [];
     try {
-        const rows = listMyPendingReviews({ reviewerLogin, limit: MAX_PER_CATEGORY });
+        const rows = listMyPendingReviews({ reviewerLogin, limit: MAX_PER_CATEGORY, scope: getEventScope(userId) });
         return rows
             .filter((r) => toMs(r.requestedAt) >= sinceMs)
             .map((r) => ({
@@ -72,10 +73,10 @@ function aggregateReviews(reviewerLogin, sinceMs) {
     }
 }
 
-function aggregateIssues(assigneeLogin, sinceMs) {
+function aggregateIssues(userId, assigneeLogin, sinceMs) {
     if (!assigneeLogin) return [];
     try {
-        const rows = listMyOpenIssues({ assigneeLogin, limit: MAX_PER_CATEGORY });
+        const rows = listMyOpenIssues({ assigneeLogin, limit: MAX_PER_CATEGORY, scope: getEventScope(userId) });
         return rows
             .filter((r) => toMs(r.openedAt) >= sinceMs)
             .map((r) => ({
@@ -140,8 +141,8 @@ export function buildNotificationsDigest(userId, opts = {}) {
     const window = resolveSinceWindow(user, now);
     const sinceMs = toMs(window.since);
 
-    const reviews = aggregateReviews(opts.login ?? null, sinceMs);
-    const issues = aggregateIssues(opts.login ?? null, sinceMs);
+    const reviews = aggregateReviews(userId, opts.login ?? null, sinceMs);
+    const issues = aggregateIssues(userId, opts.login ?? null, sinceMs);
     const failed = aggregateFailedMigrations(userId, sinceMs);
     // Stale pinned isn't time-windowed — a stale repo is stale regardless of
     // when the user last opened the bell. We still surface it because the

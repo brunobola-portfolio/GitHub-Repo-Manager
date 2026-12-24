@@ -16,8 +16,10 @@ const HANDLED_ACTIONS = new Set([
 /**
  * @param {object} payload  - Parsed GitHub webhook payload
  * @param {string} eventId  - X-GitHub-Delivery header value (dedup key)
+ * @param {{ ingestUserId?: number|null }} [source] - owner of the token URL the
+ *   event arrived on; null for the instance-wide endpoint
  */
-export async function handle(payload, eventId) {
+export async function handle(payload, eventId, { ingestUserId = null } = {}) {
     const issue = payload?.issue;
     if (!issue) {
         logger.debug({ eventId }, 'issues handler: missing issue field, skipping');
@@ -39,8 +41,8 @@ export async function handle(payload, eventId) {
         db.prepare(`
             INSERT OR IGNORE INTO issue_events
                 (github_event_id, repo_id, repo_full_name, issue_number, action,
-                 author_login, assignee_logins, labels, title)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 author_login, assignee_logins, labels, title, ingest_user_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
             eventId,
             repoId,
@@ -51,6 +53,7 @@ export async function handle(payload, eventId) {
             assigneeLogins,
             labels,
             issue.title ?? null,
+            ingestUserId,
         );
     } catch (err) {
         if (err.code === 'SQLITE_CONSTRAINT') {

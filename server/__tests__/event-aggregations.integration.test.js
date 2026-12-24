@@ -9,10 +9,10 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { makeIntegrationDb } from './helpers/integration-db.js';
 
-// The aggregations refuse to run without a server-derived tenant scope
-// (repoIdsFilter). These fixtures own every repo they insert, so the test
-// scope is "all repo ids present" — narrowing is exercised via repoIds.
-const ALL_REPOS = Array.from({ length: 1000 }, (_, i) => i + 1)
+// The aggregations refuse to run without a server-derived event scope
+// (getEventScope). These fixtures are events of a self-hosted instance's shared
+// endpoint, and the user tracks every repo in them.
+const SCOPE = { userId: 1, sharedPool: true, sharedRepoIds: Array.from({ length: 1000 }, (_, i) => i + 1) }
 
 // Grab the real initDB via importActual so the mock registered below does not
 // hide the schema-building function we need for the test DB.
@@ -51,7 +51,7 @@ describe('listMyOpenPRs (integration)', () => {
         insertPrEvent(1, 'foo/bar', 42, 'opened', 'alice', 'first',  '2026-05-01T00:00:00Z');
         insertPrEvent(1, 'foo/bar', 43, 'opened', 'alice', 'second', '2026-05-09T00:00:00Z');
 
-        const rows = listMyOpenPRs({ authorLogin: 'alice' });
+        const rows = listMyOpenPRs({ authorLogin: 'alice', scope: SCOPE });
         expect(rows.map(r => r.prNumber)).toEqual([43, 42]);
     });
 
@@ -59,7 +59,7 @@ describe('listMyOpenPRs (integration)', () => {
         insertPrEvent(1, 'foo/bar', 42, 'opened', 'alice', 'first', '2026-05-01T00:00:00Z');
         insertPrEvent(1, 'foo/bar', 42, 'closed', 'alice', 'first', '2026-05-02T00:00:00Z');
 
-        expect(listMyOpenPRs({ authorLogin: 'alice' })).toEqual([]);
+        expect(listMyOpenPRs({ authorLogin: 'alice', scope: SCOPE })).toEqual([]);
     });
 
     it('INCLUDES PRs that were closed then reopened (latest event = reopened)', () => {
@@ -67,12 +67,12 @@ describe('listMyOpenPRs (integration)', () => {
         insertPrEvent(1, 'foo/bar', 50, 'closed',   'alice', 'r', '2026-05-02T00:00:00Z');
         insertPrEvent(1, 'foo/bar', 50, 'reopened', 'alice', 'r', '2026-05-03T00:00:00Z');
 
-        const rows = listMyOpenPRs({ authorLogin: 'alice' });
+        const rows = listMyOpenPRs({ authorLogin: 'alice', scope: SCOPE });
         expect(rows.map(r => r.prNumber)).toEqual([50]);
     });
 
     it('returns empty when authorLogin missing', () => {
-        expect(listMyOpenPRs({})).toEqual([]);
+        expect(listMyOpenPRs({ scope: SCOPE })).toEqual([]);
     });
 });
 
@@ -91,7 +91,7 @@ describe('listStalePRs (integration)', () => {
     it('includes stale open PR authored by user', () => {
         insertPrEvent(1, 'org/repo', 10, 'opened', 'bob', 'stale PR', OLD_DATE);
 
-        const rows = listStalePRs({ staleAfterDays: 7, scopeRepoIds: ALL_REPOS });
+        const rows = listStalePRs({ staleAfterDays: 7, scope: SCOPE });
         expect(rows.map(r => r.prNumber)).toContain(10);
     });
 
@@ -99,7 +99,7 @@ describe('listStalePRs (integration)', () => {
         insertPrEvent(1, 'org/repo', 20, 'opened', 'bob', 'will close', OLD_DATE);
         insertPrEvent(1, 'org/repo', 20, 'closed', 'bob', 'will close', '2026-01-02T00:00:00Z');
 
-        const rows = listStalePRs({ staleAfterDays: 7, scopeRepoIds: ALL_REPOS });
+        const rows = listStalePRs({ staleAfterDays: 7, scope: SCOPE });
         expect(rows.map(r => r.prNumber)).not.toContain(20);
     });
 
@@ -108,7 +108,7 @@ describe('listStalePRs (integration)', () => {
         insertPrEvent(1, 'org/repo', 30, 'closed',   'bob', 'reopen me', '2026-01-02T00:00:00Z');
         insertPrEvent(1, 'org/repo', 30, 'reopened', 'bob', 'reopen me', '2026-01-03T00:00:00Z');
 
-        const rows = listStalePRs({ staleAfterDays: 7, scopeRepoIds: ALL_REPOS });
+        const rows = listStalePRs({ staleAfterDays: 7, scope: SCOPE });
         expect(rows.map(r => r.prNumber)).toContain(30);
     });
 });
@@ -137,7 +137,7 @@ describe('listMyPendingReviews (integration)', () => {
         insertPrEvent(1, 'foo/bar', 42, 'edited', 'alice', 'new title', '2026-05-02T00:00:00Z');
         insertReviewAssignment(1, 'foo/bar', 42, 'carol', 'pending', '2026-05-03T00:00:00Z');
 
-        const rows = listMyPendingReviews({ reviewerLogin: 'carol' });
+        const rows = listMyPendingReviews({ reviewerLogin: 'carol', scope: SCOPE });
         expect(rows).toHaveLength(1);
         expect(rows[0]).toMatchObject({ prNumber: 42, title: 'new title', authorLogin: 'alice' });
     });
@@ -148,12 +148,12 @@ describe('listMyPendingReviews (integration)', () => {
         insertReviewAssignment(1, 'foo/bar', 43, 'dave', 'pending', '2026-05-03T00:00:00Z');   // other reviewer
         insertReviewAssignment(1, 'foo/bar', 44, 'carol', 'completed', '2026-05-03T00:00:00Z'); // not pending
 
-        expect(listMyPendingReviews({ reviewerLogin: 'carol' }).map(r => r.prNumber)).toEqual([42]);
+        expect(listMyPendingReviews({ reviewerLogin: 'carol', scope: SCOPE }).map(r => r.prNumber)).toEqual([42]);
     });
 
     it('returns the assignment with null title/author when no pr_event exists (LEFT-join parity)', () => {
         insertReviewAssignment(1, 'foo/bar', 99, 'carol', 'pending', '2026-05-03T00:00:00Z');
-        const rows = listMyPendingReviews({ reviewerLogin: 'carol' });
+        const rows = listMyPendingReviews({ reviewerLogin: 'carol', scope: SCOPE });
         expect(rows).toHaveLength(1);
         expect(rows[0]).toMatchObject({ prNumber: 99, title: null, authorLogin: null });
     });
@@ -189,12 +189,12 @@ describe('listTechDebtIssues (integration)', () => {
     });
 
     it('scopes to repoIds: only that repo\'s open debt issues, latest snapshot, closed excluded', () => {
-        const nums = listTechDebtIssues({ repoIds: [1], scopeRepoIds: ALL_REPOS }).map(r => r.issueNumber).sort((a, b) => a - b);
+        const nums = listTechDebtIssues({ repoIds: [1], scope: SCOPE }).map(r => r.issueNumber).sort((a, b) => a - b);
         expect(nums).toEqual([1, 3]); // issue 2 closed; repo 2 excluded
     });
 
     it('global call (no repoIds) returns open debt issues across all repos', () => {
-        const keys = listTechDebtIssues({ scopeRepoIds: ALL_REPOS }).map(r => `${r.repoFullName}#${r.issueNumber}`).sort();
+        const keys = listTechDebtIssues({ scope: SCOPE }).map(r => `${r.repoFullName}#${r.issueNumber}`).sort();
         expect(keys).toEqual(['baz/qux#5', 'foo/bar#1', 'foo/bar#3']);
     });
 });
