@@ -391,3 +391,18 @@ describe('Modal — mobileVariant', () => {
     expect(backdrop.className).toMatch(/items-end/)
   })
 })
+
+describe('Modal — where it is drawn', () => {
+  afterEach(() => { cleanup(); document.body.style.overflow = '' })
+
+  it('renders outside the element that opened it, so no ancestor stacking context can cover it', () => {
+    const { container } = render(
+      <main className="relative z-[1]">
+        <Modal isOpen={true} onClose={() => {}} title="Hi">x</Modal>
+      </main>
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(container.contains(dialog)).toBe(false)
+    expect(document.body.contains(dialog)).toBe(true)
+  })
+})

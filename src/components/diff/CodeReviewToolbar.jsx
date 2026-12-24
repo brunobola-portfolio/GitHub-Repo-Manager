@@ -46,7 +46,7 @@ export function CodeReviewToolbar({
                     </button>
                 )}
                 <span>
-                    <span className="font-semibold text-slate-700 dark:text-slate-200">{filesCount}</span> files changed
+                    <span className="font-semibold text-slate-700 dark:text-slate-200">{filesCount}</span> {filesCount === 1 ? 'file' : 'files'} changed
                     {' · '}<span className="text-emerald-700 dark:text-emerald-400">+{additions}</span>{' '}
                     <span className="text-rose-600 dark:text-rose-400">−{deletions}</span>
                 </span>

@@ -171,3 +171,14 @@ describe('PullRequestsTab — an earlier success never stands next to a failure'
         await waitFor(() => expect(screen.queryByText('Merge #42')).not.toBeInTheDocument())
     })
 })
+
+describe('PullRequestsTab — keyboard focus', () => {
+    it('moves focus into the pull request that was opened', async () => {
+        const user = userEvent.setup()
+        renderWithProviders(<PullRequestsTab api={makeApi()} onStartReview={vi.fn()} onGenerateDescription={vi.fn()} />)
+        await user.click(await screen.findByRole('button', { name: /Open pull request #42/i }))
+        // The list is gone, and with it the button that had focus.
+        expect(document.activeElement).not.toBe(document.body)
+        expect(document.activeElement).toHaveTextContent('Fix the thing')
+    })
+})

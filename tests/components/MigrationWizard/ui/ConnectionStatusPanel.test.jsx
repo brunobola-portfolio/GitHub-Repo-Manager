@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, cleanup } from '@testing-library/react'
 import ConnectionStatusPanel from '@/components/MigrationWizard/ui/ConnectionStatusPanel'
 
@@ -99,5 +99,21 @@ describe('<ConnectionStatusPanel />', () => {
         )
         // The validate step's pending copy fires once parse=ok but credStep=pending.
         expect(screen.getByText(/Waiting for the previous step/)).toBeInTheDocument()
+    })
+})
+
+describe('ConnectionStatusPanel — a refused token is noticed', () => {
+    const base = { host: 'dev.azure.com', org: 'acme', credentialReady: true, validated: false, projectsCount: 0 }
+    const scrolled = vi.fn()
+    beforeEach(() => { scrolled.mockClear(); Element.prototype.scrollIntoView = scrolled })
+    afterEach(() => { delete Element.prototype.scrollIntoView })
+
+    it('scrolls itself into view and announces the reason when validation fails', () => {
+        const { rerender } = render(<ConnectionStatusPanel {...base} validating validationError={null} />)
+        expect(scrolled).not.toHaveBeenCalled()
+        expect(screen.getByRole('alert')).toBeEmptyDOMElement()
+        rerender(<ConnectionStatusPanel {...base} validating={false} validationError="HTTP 401" />)
+        expect(scrolled).toHaveBeenCalledTimes(1)
+        expect(screen.getByRole('alert')).toHaveTextContent('HTTP 401')
     })
 })

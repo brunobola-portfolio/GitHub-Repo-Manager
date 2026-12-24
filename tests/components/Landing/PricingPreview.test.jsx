@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
@@ -118,5 +118,24 @@ describe('PricingPreview — the Pro button carries its intent through sign-in',
         const cta = await screen.findByRole('button', { name: /^upgrade to pro$/i })
         fireEvent.click(cta)
         expect(onSignIn).toHaveBeenCalledWith({ next: '/pricing?checkout=pro' })
+    })
+})
+
+describe('PricingPreview — a link to /pricing', () => {
+    const scrolled = vi.fn()
+    beforeEach(() => { scrolled.mockClear(); Element.prototype.scrollIntoView = scrolled })
+    afterEach(() => { window.location.hash = ''; delete Element.prototype.scrollIntoView })
+
+    it('takes a visitor with no session to the prices', () => {
+        window.location.hash = '#/pricing'
+        render(<PricingPreview />)
+        expect(scrolled).toHaveBeenCalledTimes(1)
+        expect(scrolled.mock.contexts[0].id).toBe('pricing')
+    })
+
+    it('leaves the page where it is on any other address', () => {
+        window.location.hash = '#/'
+        render(<PricingPreview />)
+        expect(scrolled).not.toHaveBeenCalled()
     })
 })

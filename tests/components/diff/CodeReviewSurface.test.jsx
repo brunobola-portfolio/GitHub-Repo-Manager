@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 
 // -----------------------------------------------------------------------
@@ -67,5 +67,29 @@ describe('CodeReviewSurface', () => {
     it('renders headerSlot above the diff column when provided', () => {
         render(<CodeReviewSurface files={FILES} storageKey="test:hs" headerSlot={<div>HEADER</div>} />)
         expect(screen.getByText('HEADER')).toBeInTheDocument()
+    })
+})
+
+describe('CodeReviewSurface — insights below lg', () => {
+    const realMatchMedia = window.matchMedia
+    afterEach(() => { window.matchMedia = realMatchMedia })
+    const viewport = (narrow) => {
+        window.matchMedia = (query) => ({ matches: narrow && query.includes('max-width: 1023px'), addEventListener() {}, removeEventListener() {} })
+    }
+
+    it('starts closed on a narrow screen, so the diff keeps its width', () => {
+        viewport(true)
+        render(<CodeReviewSurface files={FILES} storageKey="test:n" rightSlot={<p>Insights</p>} />)
+        expect(screen.queryByText('Insights')).toBeNull()
+        fireEvent.click(screen.getByRole('button', { name: /AI insights/i }))
+        expect(screen.getByText('Insights')).toBeInTheDocument()
+        // Side by side does not fit: the open panel takes the diff's place.
+        expect(screen.getByTestId('diff-renderer').closest('.max-lg\\:hidden')).not.toBeNull()
+    })
+
+    it('starts open on a wide screen', () => {
+        viewport(false)
+        render(<CodeReviewSurface files={FILES} storageKey="test:w" rightSlot={<p>Insights</p>} />)
+        expect(screen.getByText('Insights')).toBeInTheDocument()
     })
 })
