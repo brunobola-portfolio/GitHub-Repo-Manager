@@ -90,6 +90,21 @@ describe('an API key cannot change where credentials go', () => {
         expect(res.body.code).toBe('SESSION_REQUIRED');
     });
 
+    it('answers an API key request without creating a session or a cookie', async () => {
+        const res = await request(app).get('/api/user/ai-config').set(apiKey(1, ['read']));
+        expect(res.status).toBe(200);
+        expect(res.headers['set-cookie']).toBeUndefined();
+        expect(testDb.prepare('SELECT COUNT(*) AS n FROM sessions').get().n).toBe(0);
+    });
+
+    it('leaves the cookie session as it was when both are sent', async () => {
+        const agent = await signIn(1);
+        const before = testDb.prepare('SELECT data FROM sessions').all();
+        expect((await agent.get('/api/user/ai-config').set(apiKey(1, ['read']))).status).toBe(200);
+        expect(testDb.prepare('SELECT data FROM sessions').all()).toEqual(before);
+        expect(await me(agent)).toBe(1);
+    });
+
     it('an operator key without the admin scope is not an operator', async () => {
         testDb.prepare('UPDATE users SET is_admin = 1 WHERE id = 1').run();
         expect((await request(app).get('/test/admin').set(apiKey(1, ['read']))).status).toBe(403);

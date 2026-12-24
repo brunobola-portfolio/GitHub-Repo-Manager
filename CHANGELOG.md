@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Requests made with an API key get a response again. The server failed while closing the request, so the client waited until it timed out.
 - Someone who erased their data and signed in again can erase it again. The second request used to fail with "not found".
 - Connecting Azure DevOps through Microsoft sign-in no longer signs you out of the app, and a failed connection is now reported as failed.
 - A team member can leave a team. Only owners and admins could.
