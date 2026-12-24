@@ -5,6 +5,20 @@ import db from '../db.js';
 import { errorResponse } from './auth.js';
 
 /**
+ * Is this request made with operator rights? The one place that decides it.
+ *
+ * The account must hold users.is_admin. An API key acts for its owner only
+ * within its scopes, so it also needs `admin`; without that check a read-only
+ * key of an operator would carry every operator right.
+ */
+export function isOperatorRequest(req) {
+    if (!req.session?.userId) return false;
+    if (req.apiKeyId && !req.scopes?.includes('admin')) return false;
+    const row = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(req.session.userId);
+    return !!row?.is_admin;
+}
+
+/**
  * requireAdmin — gate a route on the `users.is_admin` flag (Migration 016).
  *
  * This is STRICTER than tier-gating. An Enterprise subscriber should NOT be
@@ -29,8 +43,7 @@ export function requireAdmin(req, res, next) {
     if (!req.session?.userId) {
         return errorResponse(res, 401, 'Not authenticated');
     }
-    const row = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(req.session.userId);
-    if (!row?.is_admin) {
+    if (!isOperatorRequest(req)) {
         return errorResponse(res, 403, 'Admin only', 'admin_only');
     }
     next();

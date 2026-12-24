@@ -6,6 +6,7 @@ import { validateAzureHost, resolveAzureBaseUrl } from '../../../lib/azure-host-
 import { resolveAzurePat } from '../../../lib/pat-resolver.js';
 import db from '../../../db.js';
 import { requireAuth, safeError, errorResponse } from '../../../middleware/auth.js';
+import { isOperatorRequest } from '../../../middleware/require-admin.js';
 import { validateBody } from '../../../middleware/validate-request.js';
 import { azureTfvcImportSchema, azureTfvcBatchSchema, azureTfvcInPlaceSchema } from '../../../lib/validators.js';
 import logger from '../../../lib/logger.js';
@@ -16,11 +17,9 @@ const router = express.Router();
 
 const DEFAULT_HOST = 'dev.azure.com';
 
-/** Admin check against users.is_admin — sessions never carry an isAdmin flag. */
 function isAdminUser(req) {
     try {
-        const row = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(req.session?.userId);
-        return !!row?.is_admin;
+        return isOperatorRequest(req);
     } catch {
         return false;
     }
@@ -43,7 +42,6 @@ router.post('/import/azure-tfvc', requireAuth, validateBody(azureTfvcImportSchem
         // forceStrategy is admin-only: it can bypass the safe cascade and force
         // expensive paths (e.g., `snapshot` downloads the full TFVC tree into
         // memory before the 1 GB guard runs). Reject from non-admin sessions.
-        // Admin status lives on users.is_admin (sessions never carry it).
         const forceStrategy = (isAdminUser(req) || process.env.NODE_ENV === 'test')
             ? req.body.forceStrategy
             : undefined;

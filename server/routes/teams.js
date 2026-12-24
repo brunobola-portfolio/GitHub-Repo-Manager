@@ -232,20 +232,16 @@ router.put('/:id/members/:userId', requireAuth, (req, res) => {
 // Remove Member
 router.delete('/:id/members/:userId', requireAuth, (req, res) => {
     try {
-        // Check requester permissions
+        // Owners and admins remove members; anybody may leave.
         const requester = db.prepare('SELECT role FROM team_members WHERE team_id = ? AND user_id = ?').get(req.params.id, req.session.userId);
-        if (!requester || (requester.role !== 'owner' && requester.role !== 'admin')) {
+        const leaving = Number(req.params.userId) === Number(req.session.userId);
+        if (!requester || (!leaving && requester.role !== 'owner' && requester.role !== 'admin')) {
             return errorResponse(res, 403, 'Permission denied', 'FORBIDDEN');
         }
 
         // Prevent removing owner
         const target = db.prepare('SELECT role FROM team_members WHERE team_id = ? AND user_id = ?').get(req.params.id, req.params.userId);
         if (target && target.role === 'owner') return errorResponse(res, 403, 'Cannot remove owner', 'FORBIDDEN');
-
-        // Check if removing self (leave team) vs removing others
-        if (req.params.userId != req.session.userId) {
-            if (requester.role === 'member') return errorResponse(res, 403, 'Cannot remove others', 'FORBIDDEN');
-        }
 
         db.prepare('DELETE FROM team_members WHERE team_id = ? AND user_id = ?')
             .run(req.params.id, req.params.userId);

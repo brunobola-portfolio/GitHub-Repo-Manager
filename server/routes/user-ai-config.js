@@ -9,11 +9,14 @@
  *  DELETE /api/user/ai-config        — wipe config
  *  POST   /api/user/ai-config/test   — test a live call to verify credentials
  *
- * All routes require auth. /test is rate-limited to 1 call per 10 s per user.
+ * All routes require auth; changing or deleting the config needs the signed-in
+ * app, so an API key cannot point the saved provider key at another server.
+ * /test is rate-limited to 1 call per 10 s per user.
  */
 
 import express from 'express';
 import { requireAuth } from '../middleware/auth.js';
+import { requireBrowserSession } from '../middleware/api-key-auth.js';
 import { userAIConfigSchema, testAIConfigSchema } from '../lib/validators.js';
 import { validateBody } from '../middleware/validate-request.js';
 import {
@@ -30,6 +33,27 @@ import logger from '../lib/logger.js';
 import { createCooldownLimiter } from '../lib/in-memory-rate-limiter.js';
 
 const router = express.Router();
+
+/**
+ * Credentials to store after a partial update: undefined leaves the saved ones
+ * alone, null clears them.
+ *
+ * A saved key belongs to the provider and endpoint it was entered for. When
+ * either changes and no new key comes with it, the key is dropped; keeping it
+ * would send it to a server its owner never gave it to.
+ */
+function mergeCredentials({ savedProvider, saved, provider, apiKey, endpointUrl }) {
+    const providerChanged = provider !== undefined && (provider ?? null) !== (savedProvider ?? null);
+    if (apiKey === undefined && endpointUrl === undefined && !providerChanged) return undefined;
+
+    const merged = providerChanged ? {} : { ...saved };
+    if (endpointUrl !== undefined && (endpointUrl ?? null) !== (merged.endpointUrl ?? null)) {
+        delete merged.apiKey;
+        merged.endpointUrl = endpointUrl;
+    }
+    if (apiKey !== undefined) merged.apiKey = apiKey;
+    return merged.apiKey || merged.endpointUrl ? merged : null;
+}
 
 // Cooldown limiter for /test — 1 call per 10s per user. Backed by the shared
 // helper so the per-user bucket Map gets swept (previous local Map had no
@@ -81,7 +105,7 @@ router.get('/', requireAuth, (req, res) => {
 // POST /api/user/ai-config
 // ---------------------------------------------------------------------------
 
-router.post('/', requireAuth, validateBody(userAIConfigSchema), (req, res) => {
+router.post('/', requireAuth, requireBrowserSession, validateBody(userAIConfigSchema), (req, res) => {
     const {
         completionProvider,
         completionModel,
@@ -111,36 +135,21 @@ router.post('/', requireAuth, validateBody(userAIConfigSchema), (req, res) => {
         });
     }
 
-    // Build credential objects from individual fields.
-    // undefined fields are left as-is (partial update semantics).
-    // null fields explicitly clear stored credentials.
-
-    let completionCredentials;
-    if (completionApiKey !== undefined || completionEndpointUrl !== undefined) {
-        if (completionApiKey === null && completionEndpointUrl === null) {
-            completionCredentials = null; // explicit clear
-        } else {
-            // Fetch existing to merge if needed
-            const existing = getDecryptedConfig(req.session.userId);
-            const existingCreds = existing?.completionCredentials ?? {};
-            completionCredentials = { ...existingCreds };
-            if (completionApiKey !== undefined) completionCredentials.apiKey = completionApiKey;
-            if (completionEndpointUrl !== undefined) completionCredentials.endpointUrl = completionEndpointUrl;
-        }
-    }
-
-    let embeddingCredentials;
-    if (embeddingApiKey !== undefined || embeddingEndpointUrl !== undefined) {
-        if (embeddingApiKey === null && embeddingEndpointUrl === null) {
-            embeddingCredentials = null; // explicit clear
-        } else {
-            const existing = getDecryptedConfig(req.session.userId);
-            const existingEmbCreds = existing?.embeddingCredentials ?? {};
-            embeddingCredentials = { ...existingEmbCreds };
-            if (embeddingApiKey !== undefined) embeddingCredentials.apiKey = embeddingApiKey;
-            if (embeddingEndpointUrl !== undefined) embeddingCredentials.endpointUrl = embeddingEndpointUrl;
-        }
-    }
+    const saved = getDecryptedConfig(req.session.userId);
+    const completionCredentials = mergeCredentials({
+        savedProvider: saved?.completionProvider,
+        saved: saved?.completionCredentials,
+        provider: completionProvider,
+        apiKey: completionApiKey,
+        endpointUrl: completionEndpointUrl,
+    });
+    const embeddingCredentials = mergeCredentials({
+        savedProvider: saved?.embeddingProvider,
+        saved: saved?.embeddingCredentials,
+        provider: embeddingProvider,
+        apiKey: embeddingApiKey,
+        endpointUrl: embeddingEndpointUrl,
+    });
 
     setUserAIConfig(req.session.userId, {
         completionProvider,
@@ -163,7 +172,7 @@ router.post('/', requireAuth, validateBody(userAIConfigSchema), (req, res) => {
 // DELETE /api/user/ai-config
 // ---------------------------------------------------------------------------
 
-router.delete('/', requireAuth, (req, res) => {
+router.delete('/', requireAuth, requireBrowserSession, (req, res) => {
     deleteUserAIConfig(req.session.userId);
     invalidateAIHealth(req.session.userId);
     res.status(204).end();

@@ -105,8 +105,10 @@ export function ProviderKeyForm({ onVerified }) {
                 body: JSON.stringify({
                     completionProvider: form.completionProvider,
                     completionModel: form.completionModel || null,
-                    completionApiKey: form.completionApiKey || null,
-                    completionEndpointUrl: form.completionEndpointUrl || null,
+                    // A blank field means "keep what is saved": null would erase
+                    // the saved key that this form says is still there.
+                    completionApiKey: form.completionApiKey || undefined,
+                    completionEndpointUrl: form.completionEndpointUrl || undefined,
                 }),
             })
 

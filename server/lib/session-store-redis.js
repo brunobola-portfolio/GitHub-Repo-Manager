@@ -73,5 +73,13 @@ export function createRedisStore() {
         },
     });
 
+    // store.all() cannot serve this: it parses every key under the prefix, and
+    // the logout tombstones (sess:tomb:*) are not sessions.
+    store.userSessionIds = async (userId) => {
+        const ids = (await store.ids()).filter((id) => !id.startsWith('tomb:'));
+        const sessions = await Promise.all(ids.map((id) => redisClient.get(`sess:${id}`)));
+        return ids.filter((_, i) => sessions[i] && JSON.parse(sessions[i]).userId === userId);
+    };
+
     return { store, client: redisClient };
 }

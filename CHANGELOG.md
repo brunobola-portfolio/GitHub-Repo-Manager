@@ -11,9 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Work Board events now belong to the account whose personal webhook URL delivered them. Before, a signed-in user could sign a payload that named somebody else's repository and then read, add to or hide that repository's events on the board (pull requests, issues, reviews, deployments). On a hosted instance, events stored before this version have no known owner and are no longer shown; lists read live from GitHub are not affected.
 - "Erase my data" and the data export now also cover the events delivered through your own webhook URL, whoever wrote them.
+- An API key can no longer change or delete the saved AI provider settings, or replace the personal webhook URL. Both need the signed-in app.
+- A saved AI key is dropped when the provider or the endpoint changes and no new key is given, so it is never sent to a server it was not entered for. Requests to an AI endpoint no longer follow redirects.
+- "Erase my data" ends every session of the account, not only the current one.
+- An operator's API key needs the `admin` scope to use operator routes.
+- The signing secret of a personal webhook URL is encrypted in the database. Existing secrets are encrypted on their next delivery and keep working.
 
 ### Fixed
 
+- Requests made with an API key get a response again. The server failed while closing the request, so the client waited until it timed out.
+- Someone who erased their data and signed in again can erase it again. The second request used to fail with "not found".
+- Connecting Azure DevOps through Microsoft sign-in no longer signs you out of the app, and a failed connection is now reported as failed.
+- A team member can leave a team. Only owners and admins could.
+- Testing an AI key during onboarding with the key field left blank keeps the saved key instead of erasing it.
 - The daily Work Board snapshots behind the KPI trend are written again. They failed for every user because the queries were called without a tenant scope.
 
 ## [4.28.12] - 2026-12-14

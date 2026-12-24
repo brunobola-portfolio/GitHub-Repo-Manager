@@ -169,11 +169,13 @@ user-keyed table is ever added without being classified. Excerpt:
 }
 ```
 
-The session is destroyed immediately after the wipe. Any subsequent request with the same cookie will be rejected as unauthenticated.
+Every session of the user is destroyed after the wipe, on this browser and on any other. A later request with one of those cookies is rejected as unauthenticated.
 
 ### Idempotency
 
-A repeat call from the same session (or a new session for the same `user_id`) returns `404` because `deleted_at` is already set. The caller should treat `404` as a successful no-op (erasure already completed).
+A repeat call before the user signs in again returns `401` (the session is gone) or `404` (`deleted_at` is set). The caller should treat `404` as a successful no-op (erasure already completed).
+
+Signing in again with the same GitHub account starts a new account on the same `user_id`: `deleted_at` is cleared, and the user can ask for erasure again.
 
 ---
 

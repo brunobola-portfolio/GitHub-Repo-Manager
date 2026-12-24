@@ -22,6 +22,8 @@ import { Router } from 'express';
 import { randomBytes } from 'node:crypto';
 import db from '../db.js';
 import { requireAuth, errorResponse } from '../middleware/auth.js';
+import { requireBrowserSession } from '../middleware/api-key-auth.js';
+import { sealIngestSecret } from '../lib/webhook-ingest-secret.js';
 
 const router = Router();
 
@@ -43,7 +45,7 @@ router.get('/ingest-token', requireAuth, (req, res) => {
     });
 });
 
-router.post('/ingest-token', requireAuth, (req, res) => {
+router.post('/ingest-token', requireAuth, requireBrowserSession, (req, res) => {
     // Regeneration is the rotation story: the old id and secret die with the
     // REPLACE, so a leaked pair stops working the moment a new one is minted.
     const id = randomBytes(8).toString('hex');
@@ -51,7 +53,7 @@ router.post('/ingest-token', requireAuth, (req, res) => {
     try {
         db.prepare(
             'INSERT OR REPLACE INTO webhook_ingest_tokens (id, user_id, secret, created_at, last_used_at) VALUES (?, ?, ?, CURRENT_TIMESTAMP, NULL)'
-        ).run(id, req.session.userId, secret);
+        ).run(id, req.session.userId, sealIngestSecret(secret));
     } catch {
         return errorResponse(res, 500, 'Could not create the webhook token.');
     }

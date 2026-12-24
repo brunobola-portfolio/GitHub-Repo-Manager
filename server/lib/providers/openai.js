@@ -177,6 +177,9 @@ export class OpenAIProvider {
                 method: 'POST',
                 headers: this._headers(),
                 body: JSON.stringify(body),
+                // The endpoint was checked before it was saved; a redirect would
+                // lead to an address nobody checked, with the user's key.
+                redirect: 'error',
                 // _postStream already takes a signal; this blocking path had
                 // none, so a stalled peer held the Express request (and its
                 // session/DB resources) for undici's full five-minute default.
@@ -217,6 +220,7 @@ export class OpenAIProvider {
                 method: 'POST',
                 headers: this._headers(),
                 body: JSON.stringify({ ...body, stream: true }),
+                redirect: 'error', // see _post
                 signal,
             });
         } catch (networkErr) {

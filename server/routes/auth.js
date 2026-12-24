@@ -266,7 +266,10 @@ router.get('/callback', authRouteLimiter, async (req, res) => {
                 avatar_url = excluded.avatar_url,
                 email = excluded.email,
                 last_login = CURRENT_TIMESTAMP,
-                signed_in_at = COALESCE(users.signed_in_at, CURRENT_TIMESTAMP)
+                signed_in_at = COALESCE(users.signed_in_at, CURRENT_TIMESTAMP),
+                -- Signing in again after an erasure starts a new account; the old
+                -- tombstone would refuse its next erasure request.
+                deleted_at = NULL
         `);
         stmt.run(userData.id, userData.login, userData.avatar_url, userData.email || null);
 
@@ -373,7 +376,8 @@ router.post('/mock', (req, res) => {
             avatar_url = excluded.avatar_url,
             email = excluded.email,
             last_login = CURRENT_TIMESTAMP,
-            signed_in_at = COALESCE(users.signed_in_at, CURRENT_TIMESTAMP)
+            signed_in_at = COALESCE(users.signed_in_at, CURRENT_TIMESTAMP),
+            deleted_at = NULL
     `);
     stmt.run(mockUser.id, mockUser.username, mockUser.avatar_url, mockUser.email);
 

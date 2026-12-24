@@ -3,9 +3,8 @@
 import { azureStatus } from './_shared.js';
 import express from 'express';
 import { requireAuth, safeError, errorResponse } from '../../middleware/auth.js';
-import { requireAdmin } from '../../middleware/require-admin.js';
+import { requireAdmin, isOperatorRequest } from '../../middleware/require-admin.js';
 import { auditLog } from '../../lib/audit.js';
-import db from '../../db.js';
 import {
     isAllowedHost,
     getAllowedHostPatterns, getEnvHostPatterns, getDbHostEntries,
@@ -33,8 +32,7 @@ router.get('/azure/host-allowlist', requireAuth, (req, res) => {
     const host = (req.query.host || '').toString().trim().toLowerCase();
     let isAdmin = false;
     try {
-        const row = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(req.session.userId);
-        isAdmin = !!row?.is_admin;
+        isAdmin = isOperatorRequest(req);
     } catch { /* default false */ }
 
     // Entry details (internal hostnames, free-form notes, admin usernames)

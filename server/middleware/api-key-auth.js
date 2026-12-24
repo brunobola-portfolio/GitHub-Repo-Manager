@@ -226,6 +226,11 @@ export function apiKeyAuth(req, res, next) {
     // (see the note above apiKeyAuth), so no GitHub-proxy route is reachable
     // this way and there is nothing else the real session needed to provide.
     req.session = { userId: row.user_id };
+    // express-session still runs when the response ends. It calls touch() on
+    // whatever req.session is, and without one it throws and the client never
+    // gets a response. With no session id it then neither saves nor sets a cookie.
+    Object.defineProperty(req.session, 'touch', { value() {} });
+    req.sessionID = undefined;
     req.tenantId = row.user_id;
     req.apiKeyId = row.id;
     // If attachTier did not already resolve this key's owner (a mount that
