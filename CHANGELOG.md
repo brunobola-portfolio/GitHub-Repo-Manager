@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.28.13] - 2026-12-24
+
 ### Security
 
 - Work Board events now belong to the account whose personal webhook URL delivered them. Before, a signed-in user could sign a payload that named somebody else's repository and then read, add to or hide that repository's events on the board (pull requests, issues, reviews, deployments). On a hosted instance, events stored before this version have no known owner and are no longer shown; lists read live from GitHub are not affected.
@@ -4719,7 +4721,8 @@ A hardening sprint focused on closing P0–P4 audit findings: security depth (CS
 
 ---
 
-[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.12...HEAD
+[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.13...HEAD
+[4.28.13]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.12...v4.28.13
 [4.28.12]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.11...v4.28.12
 [4.28.11]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.10...v4.28.11
 [4.28.10]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.9...v4.28.10
