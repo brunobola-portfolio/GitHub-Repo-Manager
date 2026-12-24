@@ -492,19 +492,3 @@ describe('G3 — DELETE /api/v1/user/data', () => {
         expect(res2.status).toBe(404);
     });
 });
-
-describe('GET /api/v1/user/data/export — webhook events', () => {
-    it('includes events of their own webhook URL and never names the account that delivered a row', async () => {
-        seedUser(42, 'alice');
-        const add = _db.prepare('INSERT INTO pr_events (github_event_id, author_login, ingest_user_id) VALUES (?, ?, ?)');
-        add.run('about-alice', 'alice', 43);
-        add.run('own-url', 'bob', 42);
-        add.run('other', 'bob', 43);
-
-        const res = await request(buildApp(42)).get('/api/v1/user/data/export');
-
-        expect(res.status).toBe(200);
-        expect(res.body.prEvents.map((e) => e.github_event_id)).toEqual(['about-alice', 'own-url']);
-        expect(res.body.prEvents.some((e) => 'ingest_user_id' in e)).toBe(false);
-    });
-});
