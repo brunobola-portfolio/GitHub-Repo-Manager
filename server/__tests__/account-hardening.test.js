@@ -37,7 +37,8 @@ const routers = {
     '/api/v1/webhooks/github': (await import('../routes/webhook-ingest-token.js')).default,
     '/api/v1/teams': (await import('../routes/teams.js')).default,
     '/api/auth': (await import('../routes/auth.js')).default,
-    '/api': (await import('../routes/azure/oauth.js')).default,
+    '/api/license': (await import('../routes/license.js')).default,
+    '/api': (await import('../routes/azure.js')).default,
 };
 
 const store = withSessionTombstones(new (createSQLiteStore(session))(testDb, { cleanupInterval: 1e9 }));
@@ -110,6 +111,18 @@ describe('an API key cannot change where credentials go', () => {
         expect((await request(app).get('/test/admin').set(apiKey(1, ['read']))).status).toBe(403);
         expect((await request(app).get('/test/admin').set(apiKey(1, ['admin']))).status).toBe(200);
         expect((await (await signIn(1)).get('/test/admin')).status).toBe(200);
+
+        const canEdit = async (scopes) => (await request(app).get('/api/azure/host-allowlist').set(apiKey(1, scopes))).body.canEdit;
+        expect(await canEdit(['read', 'write'])).toBe(false);
+        expect(await canEdit(['read', 'admin'])).toBe(true);
+    });
+
+    it('an API key cannot turn its owner into the first operator', async () => {
+        testDb.prepare('DELETE FROM users WHERE id > 1').run();
+        const install = (from) => from.post('/api/license/install').send({ key: 'not-a-licence' });
+        expect((await install(request(app)).set(apiKey(1, ['admin']))).status).toBe(403);
+        // The signed-in owner gets past the gate, to the check of the key itself.
+        expect((await install(await signIn(1))).status).not.toBe(403);
     });
 });
 

@@ -9,7 +9,7 @@ import {
   refreshLicenseCache,
 } from '../middleware/require-tier.js'
 import { requireAuth } from '../middleware/auth.js'
-import { requireAdmin } from '../middleware/require-admin.js'
+import { requireAdmin, isOperatorRequest } from '../middleware/require-admin.js'
 import {
   LICENSE_REVOKED,
   listRevokedLicenses,
@@ -281,8 +281,6 @@ router.post('/install', requireAuth, installLimiter, async (req, res) => {
     })
   }
 
-  const userRow = db.prepare('SELECT is_admin FROM users WHERE id = ?').get(req.session?.userId)
-
   // Installing a licence sets the tier for EVERY user on the instance, and the
   // bootstrap branch also makes the caller a permanent admin. On a shared
   // deployment — the shipped docker-compose with a public FRONTEND_URL and
@@ -295,9 +293,10 @@ router.post('/install', requireAuth, installLimiter, async (req, res) => {
   const isBootstrap = !getStoredLicense()
   const adminExists = !!db.prepare('SELECT 1 FROM users WHERE is_admin = 1 LIMIT 1').get()
   const userCount = db.prepare('SELECT COUNT(*) AS n FROM users').get()?.n ?? 0
-  const bootstrapEligible = isBootstrap && !adminExists && userCount === 1
+  // Bootstrap makes the caller an admin for good, so an API key cannot do it.
+  const bootstrapEligible = !req.apiKeyId && isBootstrap && !adminExists && userCount === 1
 
-  if (!userRow?.is_admin && !bootstrapEligible) {
+  if (!isOperatorRequest(req) && !bootstrapEligible) {
     if (isBootstrap && !adminExists) {
       return res.status(403).json({
         error: 'admin_required_multi_user',
