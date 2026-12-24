@@ -133,8 +133,8 @@ const ALLOWLIST = new Set([
     'server/routes/billing.js:219',           // 'subscription_on_hold'
     'server/routes/license.js:101',           // 'license_revoked'
     'server/routes/license.js:278',           // 'env_license_set'
-    'server/routes/license.js:302',           // 'admin_required_multi_user'
-    'server/routes/license.js:307',           // 'admin_only'
+    'server/routes/license.js:301',           // 'admin_required_multi_user'
+    'server/routes/license.js:306',           // 'admin_only'
     'server/routes/migration.js:233',         // 'upgrade_required'
     'server/routes/user-ai-config.js:130',    // 'endpoint_not_allowed'
 ]);
