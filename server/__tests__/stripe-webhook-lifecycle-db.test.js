@@ -43,6 +43,7 @@ vi.mock('../lib/email.js', () => ({ sendEmail: (...a) => sendEmail(...a), isEmai
 const NOW = Math.floor(Date.now() / 1000)
 const MONTH = 30 * 86400
 const live = {}
+const invoices = []
 const stripe = {
     customers: {
         create: vi.fn(async () => ({ id: 'cus_7' })),
@@ -63,7 +64,12 @@ const stripe = {
         update: vi.fn(async () => ({})),
     },
     charges: { retrieve: vi.fn(async (id) => ({ id, invoice: id.replace('ch_', 'in_') })) },
-    invoices: { retrieve: vi.fn(async (id) => ({ id, subscription: id.replace('in_', 'sub_') })) },
+    invoices: {
+        retrieve: vi.fn(async (id) => ({ id, subscription: id.replace('in_', 'sub_') })),
+        list: vi.fn(async ({ subscription, status, limit }) => ({
+            data: invoices.filter((i) => i.subscription === subscription && (!status || i.status === status)).slice(0, limit),
+        })),
+    },
     webhooks: { constructEvent: vi.fn() },
 }
 vi.mock('../lib/stripe.js', () => ({ getStripe: () => stripe, isStripeEnabled: () => true }))
@@ -116,6 +122,7 @@ afterAll(() => { delete process.env.LICENSE_SIGNING_PRIVATE_KEY_PEM })
 beforeEach(() => {
     for (const t of ['user_subscriptions', 'issued_licenses', 'revoked_licenses', 'email_dead_letter']) db.prepare(`DELETE FROM ${t}`).run()
     for (const id of Object.keys(live)) delete live[id]
+    invoices.length = 0
     vi.clearAllMocks()
     sendEmail.mockResolvedValue({ ok: true })
     db.prepare("INSERT INTO user_subscriptions (user_id, tier, stripe_customer_id, status) VALUES (7, 'free', 'cus_7', 'active')").run()
@@ -231,6 +238,13 @@ describe('a first payment that settles later', () => {
         expect(keys('sub_a')).toHaveLength(1)
     })
 
+    it('a later cycle that credit paid in part grants nothing, one paid in money does', async () => {
+        await deliver('invoice.paid', { id: 'in_c1', subscription: 'sub_a', billing_reason: 'subscription_cycle', amount_paid: 50, starting_balance: -450, customer_email: 'buyer@example.com' })
+        expect(keys('sub_a')).toHaveLength(0)
+        await deliver('invoice.paid', { id: 'in_c2', subscription: 'sub_a', billing_reason: 'subscription_cycle', amount_paid: 500, starting_balance: 0, customer_email: 'buyer@example.com' })
+        expect(keys('sub_a')).toHaveLength(1)
+    })
+
     it('a free first period from a promotion code still delivers', async () => {
         await deliver('invoice.paid', { id: 'in_free', subscription: 'sub_a', billing_reason: 'subscription_create', customer_email: 'buyer@example.com', amount_paid: 0 })
         expect(row()).toMatchObject({ tier: 'pro', status: 'active' })
@@ -304,6 +318,94 @@ describe('a change of plan', () => {
         await paidUpdate('in_u')
         expect(keys('sub_a')).toHaveLength(1)
         expect(sendEmail).not.toHaveBeenCalled()
+    })
+})
+
+describe('a credit for time that was never paid', () => {
+    const paid = (id, reason, amount, balance = 0) => deliver('invoice.paid', {
+        id, subscription: 'sub_a', billing_reason: reason, amount_paid: amount, starting_balance: balance, customer_email: 'buyer@example.com', lines: { data: [] },
+    })
+    beforeEach(async () => {
+        await buys('sub_a')
+        invoices.push({ id: 'in_owed', subscription: 'sub_a', billing_reason: 'subscription_cycle', status: 'open', lines: { data: [{ period: { end: NOW + MONTH } }] } })
+        await deliver('invoice.payment_failed', { id: 'in_owed', subscription: 'sub_a' })
+        live.sub_a = subscription({ interval: 'year', end: NOW + 365 * 86400 })
+    })
+
+    it.each(['draft', 'open', 'uncollectible'])('buys no key while the renewal is %s: neither at the change of plan nor at the renewals it covers', async (status) => {
+        invoices[0].status = status
+        await paid('in_change', 'subscription_update', 0)
+        await paid('in_next', 'subscription_cycle', 0)
+        expect(keys('sub_a')).toHaveLength(1)
+        expect(row().status).toBe('past_due')
+    })
+
+    it('gives way to the key once the owed invoice is paid', async () => {
+        await paid('in_change', 'subscription_update', 0)
+        await updated('sub_a')
+        invoices[0].status = 'paid'
+        await paid('in_owed', 'subscription_cycle', 500)
+        expect(keys('sub_a').at(-1)).toMatchObject({ stripe_session_id: 'in_owed', billing_period: 'yearly' })
+        expect(row().status).toBe('active')
+    })
+
+    it('does not hold back a renewal that was paid with money', async () => {
+        await paid('in_next', 'subscription_cycle', 500)
+        expect(keys('sub_a')).toHaveLength(2)
+    })
+
+    it.each([
+        ['the operator raised by hand', { billing_reason: 'manual' }],
+        ['the operator voided', { status: 'void' }],
+    ])('ignores an invoice %s', async (_name, over) => {
+        Object.assign(invoices[0], over)
+        await paid('in_change', 'subscription_update', 0)
+        expect(keys('sub_a')).toHaveLength(2)
+    })
+
+    it('counts a debt whose period has ended while no money comes in', async () => {
+        invoices[0].lines.data[0].period.end = NOW - 1
+        await paid('in_next', 'subscription_cycle', 0)
+        await paid('in_change', 'subscription_update', 0)
+        expect(keys('sub_a')).toHaveLength(1)
+    })
+
+    it.each(['subscription_cycle', 'subscription_update'])('a %s that credit paid in part buys no key either', async (reason) => {
+        invoices[0].lines.data[0].period.end = NOW - 1
+        await paid('in_part', reason, 50, -450)
+        expect(keys('sub_a')).toHaveLength(1)
+    })
+
+    it('credit is no obstacle to a customer who owes nothing', async () => {
+        invoices.length = 0
+        await paid('in_next', 'subscription_cycle', 0, -500)
+        expect(keys('sub_a')).toHaveLength(2)
+    })
+
+    it('an upgrade paid with money gets its key once the unpaid period is over, not before', async () => {
+        await paid('in_early', 'subscription_update', 900)
+        expect(keys('sub_a')).toHaveLength(1)
+        invoices[0].lines.data[0].period.end = NOW - 1
+        await paid('in_late', 'subscription_update', 900)
+        expect(keys('sub_a')).toHaveLength(2)
+    })
+
+    it('counts an invoice that names no period as owed', async () => {
+        delete invoices[0].lines
+        await paid('in_change', 'subscription_update', 900)
+        expect(keys('sub_a')).toHaveLength(1)
+    })
+
+    it('counts a first payment that was never made', async () => {
+        invoices[0].billing_reason = 'subscription_create'
+        await paid('in_change', 'subscription_update', 0)
+        expect(keys('sub_a')).toHaveLength(1)
+    })
+
+    it('finds the debt behind any number of paid invoices', async () => {
+        for (let i = 0; i < 100; i++) invoices.unshift({ id: `in_p${i}`, subscription: 'sub_a', billing_reason: 'subscription_update', status: 'paid' })
+        await paid('in_change', 'subscription_update', 0)
+        expect(keys('sub_a')).toHaveLength(1)
     })
 })
 

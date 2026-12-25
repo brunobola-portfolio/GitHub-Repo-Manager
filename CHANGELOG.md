@@ -18,12 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A customer whose first bank payment fails and then goes through gets the plan and the license key.
 - A failed or late last invoice no longer reopens a cancelled subscription, which blocked a new checkout.
 - A bank inquiry that closes without a dispute gives the customer their plan back.
-- Changing the plan or switching between monthly and yearly sends a license key for the new plan.
+- Changing the plan or switching between monthly and yearly sends a license key for the new plan as soon as Stripe invoices the change. No key is sent while an earlier renewal is still owed.
 - A license key that was created but not emailed, because the server stopped at that moment, is sent when Stripe retries. An operator can also resend a key when the account has no email address.
 - Moving to a smaller plan stops the key of the larger one. The unused part of that plan is credited by Stripe.
 - Dialogs open above the header and the phone tab bar, which could cover them and still be tapped.
 - The pull request review and the commit view fit a phone screen. The review button was off the right edge.
-- Importing from a URL or from GitHub says when the import failed, gives the reason once, and offers a way back to change the details. The window kept saying the migration was in progress.
+- Importing from a URL or from GitHub says when the import failed, gives the reason once, and offers a way back to change the details. The window kept saying the migration was in progress, also after closing and opening it again.
 - The import wizard warns again when the repository name is already taken in your personal account.
 - A refused Azure DevOps token is shown on screen and read out, instead of appearing below the visible area.
 - The dashboard activity chart includes today, uses dates for 30 and 90 days, and never shows half a commit.
@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A link to the pricing page takes visitors who are not signed in to the prices.
 - Diagrams are not cropped when the system asks for reduced motion, and screen readers get a name for them.
 - The first-run setup screen and the empty states are readable in the light theme.
+
+### Changed
+
+- Diagrams are drawn with Mermaid 13.
 
 ## [4.28.13] - 2026-12-24
 

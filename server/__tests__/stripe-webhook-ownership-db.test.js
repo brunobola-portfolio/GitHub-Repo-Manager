@@ -65,7 +65,7 @@ const stripe = {
         update: vi.fn(async () => ({})),
     },
     charges: { retrieve: vi.fn() },
-    invoices: { retrieve: vi.fn() },
+    invoices: { retrieve: vi.fn(), list: vi.fn(async () => ({ data: [] })) },
     webhooks: { constructEvent: vi.fn() },
 }
 

@@ -6,7 +6,7 @@ import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 // writing — sessionStorage is not a safe place for secrets. Users will be
 // re-prompted for credentials when they return.
 const DRAFT_STORAGE_KEY = 'grm-migration-wizard-draft'
-const DRAFT_SCHEMA_VERSION = 1
+const DRAFT_SCHEMA_VERSION = 2
 
 const SENSITIVE_SOURCE_FIELDS = ['pat', 'authToken', 'authPassword']
 
@@ -415,8 +415,8 @@ export function useMigrationWizard({
   }, [])
 
   // Persist a credential-free draft of wizard state so a refresh doesn't
-  // reset the user to step 1. The draft is dropped when they reach the
-  // 'summary' step (migration finished) or call resetWizard.
+  // reset the user to step 1. The draft is dropped once the import starts
+  // or on resetWizard.
   useEffect(() => {
     if (!persistDraft) return
     // Don't persist an empty pristine state (first render with no source type).
@@ -424,8 +424,9 @@ export function useMigrationWizard({
       clearDraft()
       return
     }
-    // Don't persist once the flow is complete — leaves nothing stale lurking.
-    if (currentStep === 'summary') {
+    // The job is not part of the draft, so restoring 'progress' would show an
+    // import that never ends.
+    if (currentStep === 'progress' || currentStep === 'summary') {
       clearDraft()
       return
     }

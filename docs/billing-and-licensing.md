@@ -130,12 +130,17 @@ retries):
 | Renewal declined | kept (`past_due`) while Stripe retries | retried (Smart Retries); Stripe emails the customer a link to fix the card | the current key runs to its own end (period end + grace); no renewal key until paid |
 | Retries exhausted | Free | cancelled by Stripe (`customer.subscription.deleted`) when the Dashboard is set to cancel after the last retry | expires on its own `exp` |
 | Declined renewal then paid | kept | active | renewal key issued; installs pick it up at check-in |
+| Plan or period changed, and Stripe invoices it | the new plan | unchanged | key for the new plan; keys that grant more are revoked |
+| The same, while a renewal or plan change is still owed | the new plan | unchanged | none until that invoice is paid |
 
 The paid tier on the hosted app follows `active`, `trialing` and `past_due`
 (`server/middleware/require-tier.js`). Stripe Dashboard settings this table
 assumes: Billing → Revenue recovery → Retries on Smart Retries with "cancel
 the subscription" after the last attempt, and Revenue recovery → Emails with
-"Send emails when card payments fail" on.
+"Send emails when card payments fail" on; Customer portal → prorations
+invoiced immediately. If the portal defers them to the next invoice, a change
+within the same billing period sends the new key only at the next renewal, and
+a downgrade leaves the larger key working until then.
 
 An operator lifts a hold with `POST /api/admin/billing/holds/:userId/clear`
 (reason required, audited as `billing.hold.clear`); `GET

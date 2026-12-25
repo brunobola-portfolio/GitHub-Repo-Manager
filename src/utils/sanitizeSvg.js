@@ -1,8 +1,8 @@
 /**
  * Minimal SVG sanitizer for AI-generated diagrams (Mermaid output).
  *
- * Mermaid v11+ already runs DOMPurify internally with securityLevel='strict',
- * but its output is still injected into the page via innerHTML. We add a
+ * Mermaid cleans its own output under securityLevel='strict', but that output
+ * still reaches the page. We add a
  * defence-in-depth pass that strips the dangerous element/attr surface so a
  * model that returns SVG with embedded scripts or event handlers cannot trip
  * a DOM XSS even if Mermaid's internal sanitizer misses something.

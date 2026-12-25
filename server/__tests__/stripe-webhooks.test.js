@@ -51,7 +51,7 @@ const mockStripeInstance = {
         retrieve: vi.fn(async () => ({ email: 'billing@example.com' })),
     },
     charges: { retrieve: vi.fn() },
-    invoices: { retrieve: vi.fn() },
+    invoices: { retrieve: vi.fn(), list: vi.fn(async () => ({ data: [] })) },
     subscriptions: { retrieve: vi.fn(), cancel: vi.fn(async () => ({})), update: vi.fn(async () => ({})) },
 }
 
