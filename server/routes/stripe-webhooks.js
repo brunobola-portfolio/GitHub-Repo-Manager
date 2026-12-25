@@ -151,12 +151,14 @@ async function subscriptionPeriodEnd(stripe, subscriptionId) {
     }
 }
 
+const PLAN_INVOICES = new Set(['subscription_create', 'subscription_cycle', 'subscription_update']);
+
 /** Paid with money alone, no account credit. A negative starting balance is credit. */
 const paidInMoney = (invoice) => invoice.amount_paid > 0 && !(invoice.starting_balance < 0);
 
 /**
  * Whether an invoice may have been covered by credit for time nobody paid: the
- * subscription still owes a renewal or a plan change.
+ * subscription still owes its first payment, a renewal or a plan change.
  *
  * Where credit was used, any such debt counts, however old: the credit of a
  * large plan pays for a small one long after its own period ended. An invoice
@@ -168,7 +170,7 @@ async function coveredByUnpaidTime(stripe, invoice) {
     const pages = await Promise.all(['draft', 'open', 'uncollectible'].map((status) =>
         stripe.invoices.list({ subscription: invoice.subscription, status, limit: 100 })));
     return pages.flatMap((page) => page.data).some((inv) =>
-        (inv.billing_reason === 'subscription_cycle' || inv.billing_reason === 'subscription_update')
+        PLAN_INVOICES.has(inv.billing_reason)
         && (!paidInMoney(invoice) || (invoicePeriodEnd(inv) ?? Infinity) * 1000 > Date.now()));
 }
 
@@ -684,7 +686,7 @@ export async function stripeWebhookHandler(req, res) {
                     // before then produces a credit invoice that Stripe marks
                     // paid at zero, with no money received; a later cycle can be
                     // covered by that same credit.
-                    const settles = invoice.billing_reason === 'subscription_cycle' ? invoice.amount_paid > 0
+                    const settles = invoice.billing_reason === 'subscription_cycle' ? paidInMoney(invoice)
                         : invoice.billing_reason !== 'subscription_update';
                     if (deferred && !settles) {
                         logger.warn({ subscriptionId: invoice.subscription, invoiceId: invoice.id, reason: invoice.billing_reason }, 'stripe-webhook: invoice does not settle the first payment, nothing granted');

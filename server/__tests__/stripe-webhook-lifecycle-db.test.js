@@ -238,6 +238,13 @@ describe('a first payment that settles later', () => {
         expect(keys('sub_a')).toHaveLength(1)
     })
 
+    it('a later cycle that credit paid in part grants nothing, one paid in money does', async () => {
+        await deliver('invoice.paid', { id: 'in_c1', subscription: 'sub_a', billing_reason: 'subscription_cycle', amount_paid: 50, starting_balance: -450, customer_email: 'buyer@example.com' })
+        expect(keys('sub_a')).toHaveLength(0)
+        await deliver('invoice.paid', { id: 'in_c2', subscription: 'sub_a', billing_reason: 'subscription_cycle', amount_paid: 500, starting_balance: 0, customer_email: 'buyer@example.com' })
+        expect(keys('sub_a')).toHaveLength(1)
+    })
+
     it('a free first period from a promotion code still delivers', async () => {
         await deliver('invoice.paid', { id: 'in_free', subscription: 'sub_a', billing_reason: 'subscription_create', customer_email: 'buyer@example.com', amount_paid: 0 })
         expect(row()).toMatchObject({ tier: 'pro', status: 'active' })
@@ -386,6 +393,12 @@ describe('a credit for time that was never paid', () => {
     it('counts an invoice that names no period as owed', async () => {
         delete invoices[0].lines
         await paid('in_change', 'subscription_update', 900)
+        expect(keys('sub_a')).toHaveLength(1)
+    })
+
+    it('counts a first payment that was never made', async () => {
+        invoices[0].billing_reason = 'subscription_create'
+        await paid('in_change', 'subscription_update', 0)
         expect(keys('sub_a')).toHaveLength(1)
     })
 
