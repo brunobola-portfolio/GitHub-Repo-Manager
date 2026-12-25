@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.28.14] - 2026-12-25
+
 ### Security
 
 - After an operator replaces a leaked license key, no earlier key of that subscription can fetch the replacement, including keys that had already expired. Only installations the operator kept receive it.
@@ -4750,7 +4752,8 @@ A hardening sprint focused on closing P0–P4 audit findings: security depth (CS
 
 ---
 
-[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.13...HEAD
+[Unreleased]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.14...HEAD
+[4.28.14]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.13...v4.28.14
 [4.28.13]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.12...v4.28.13
 [4.28.12]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.11...v4.28.12
 [4.28.11]: https://github.com/brunobola-portfolio/GitHub-Repo-Manager/compare/v4.28.10...v4.28.11

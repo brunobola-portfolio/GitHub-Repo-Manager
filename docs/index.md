@@ -37,6 +37,8 @@ below links to the canonical page for that topic.
 
 The latest releases, in brief. Full detail and older releases: [`CHANGELOG.md`](../CHANGELOG.md).
 
+- **v4.28.14 (2026-12-25) — Payments that arrive late, and dialogs that fit
+  a phone.** See the changelog.
 - **v4.28.13 (2026-12-24) — Accounts, sessions and API keys.** See the
   changelog.
 - **v4.28.12 (2026-12-14) — Terms consent at checkout.** See the changelog.
